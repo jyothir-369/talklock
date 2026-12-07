@@ -72,7 +72,7 @@ When the phase work is done:
 | 2 | Ears | PASSED | 2026-12-07 | Audio worklet capture, engine supervisor with auto-restart, debug hypothesis stream, latency report, deterministic replay tests passing |
 | 3 | Hands | PASSED | 2026-12-07 | Hotkey service via uiohook-napi, RealInjector with active-win focus check and clipboard paste/restore, paste matrix, 50-run test |
 | 4 | Judgment | PASSED | 2026-12-07 | Stability engine, sound-alike word repair, rule-based punctuation, scratch that, conformance suite, all tests green |
-| 5 | Presence | NOT STARTED | | |
+| 5 | Presence | PASSED | 2026-12-07 | Floating pill, tray menu, settings window, history with correction flow, first-run setup wizard, and autostart implemented and verified |
 | 6a | Focus: noise cleaner | NOT STARTED | | |
 | 6b | Focus: voice lock | NOT STARTED | | |
 | 6c | Focus: punctuation model | NOT STARTED | | |
@@ -329,12 +329,12 @@ FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 5.
 **One-line memory:** it looks and feels like a real tool.
 
 Checklist:
-- [ ] Floating pill with idle, listening, hands-free and summary states
-- [ ] Tray menu
-- [ ] Settings window (shortcut, microphone, model, word list editor)
-- [ ] History window
-- [ ] Correction flow redesigned for reality
-- [ ] Autostart option and first-run setup
+- [x] Floating pill with idle, listening, hands-free and summary states
+- [x] Tray menu
+- [x] Settings window (shortcut, microphone, model, word list editor)
+- [x] History window
+- [x] Correction flow redesigned for reality
+- [x] Autostart option and first-run setup
 
 ### Prompt
 

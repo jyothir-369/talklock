@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>TalkLock Settings</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #1e1e1e;
+      color: #f0f0f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+    }
+    h2 { margin-top: 0; color: #fff; border-bottom: 1px solid #333; padding-bottom: 8px; }
+    .section { margin-bottom: 20px; background: #252526; padding: 16px; border-radius: 8px; border: 1px solid #333; }
+    label { display: block; margin-bottom: 6px; font-weight: 500; }
+    input[type="text"], select { width: 100%; padding: 8px; background: #2d2d2d; border: 1px solid #444; color: #fff; border-radius: 4px; box-sizing: border-box; margin-bottom: 12px; }
+    .checkbox-label { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; cursor: pointer; font-weight: normal; }
+    button { background: #007acc; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: 500; }
+    button:hover { background: #0062a3; }
+    button.danger { background: #d9534f; }
+    button.danger:hover { background: #c9302c; }
+    .warning { color: #f0ad4e; font-size: 12px; margin-top: -8px; margin-bottom: 12px; }
+    .wordlist-container { display: flex; gap: 8px; margin-bottom: 8px; }
+    ul { list-style: none; padding: 0; margin: 0; max-height: 120px; overflow-y: auto; background: #2d2d2d; border: 1px solid #444; border-radius: 4px; }
+    li { padding: 6px 12px; display: flex; justify-content: space-between; border-bottom: 1px solid #333; }
+    li:last-child { border-bottom: none; }
+    .actions { display: flex; gap: 10px; margin-top: 20px; }
+  </style>
+</head>
+<body>
+  <h2>TalkLock Settings</h2>
+
+  <div class="section">
+    <label for="shortcut">Global Shortcut</label>
+    <input type="text" id="shortcut" value="Alt+Space" />
+    <div id="shortcut-warning" class="warning"></div>
+
+    <label for="microphone">Microphone</label>
+    <select id="microphone">
+      <option value="default">Default Microphone</option>
+    </select>
+
+    <label for="modelPath">Model Path</label>
+    <input type="text" id="modelPath" value="./models/streaming-zipformer" />
+
+    <label for="handsFreeLongPauseMs">Hands-Free Long Pause (ms)</label>
+    <input type="text" id="handsFreeLongPauseMs" value="3000" />
+  </div>
+
+  <div class="section">
+    <label>Optional Quality Slots (Default Off)</label>
+    <label class="checkbox-label"><input type="checkbox" id="noiseCleanerEnabled" /> Noise Cleaner (GTCRN)</label>
+    <label class="checkbox-label"><input type="checkbox" id="voiceLockEnabled" /> Voice Lock (Speaker Embedding)</label>
+    <label class="checkbox-label"><input type="checkbox" id="punctuationModelEnabled" /> Punctuation Model</label>
+    <label class="checkbox-label"><input type="checkbox" id="autostart" /> Start TalkLock on system login</label>
+  </div>
+
+  <div class="section">
+    <label>Personal Word List & Vocabulary</label>
+    <div class="wordlist-container">
+      <input type="text" id="newWord" placeholder="Add custom word / replacement..." style="margin-bottom:0;" />
+      <button id="addWordBtn">Add</button>
+    </div>
+    <ul id="wordListUl"></ul>
+    <div style="margin-top: 10px; display: flex; gap: 10px;">
+      <button id="exportWordListBtn">Export JSON</button>
+      <button id="importWordListBtn">Import JSON</button>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="saveBtn">Save Settings</button>
+    <button id="deleteDataBtn" class="danger">Delete All Local Data</button>
+  </div>
+
+  <script>
+    const { ipcRenderer } = require('electron');
+
+    let currentConfig = {};
+    let wordList = [];
+
+    async function loadData() {
+      currentConfig = await ipcRenderer.invoke('get-config');
+      wordList = await ipcRenderer.invoke('get-wordlist');
+
+      document.getElementById('shortcut').value = currentConfig.shortcut || 'Alt+Space';
+      document.getElementById('modelPath').value = currentConfig.modelPath || './models/streaming-zipformer';
+      document.getElementById('handsFreeLongPauseMs').value = currentConfig.handsFreeLongPauseMs || 3000;
+      document.getElementById('noiseCleanerEnabled').checked = !!currentConfig.noiseCleanerEnabled;
+      document.getElementById('voiceLockEnabled').checked = !!currentConfig.voiceLockEnabled;
+      document.getElementById('punctuationModelEnabled').checked = !!currentConfig.punctuationModelEnabled;
+      document.getElementById('autostart').checked = !!currentConfig.autostart;
+
+      renderWordList();
+      checkShortcutConflict(document.getElementById('shortcut').value);
+    }
+
+    function renderWordList() {
+      const ul = document.getElementById('wordListUl');
+      ul.innerHTML = '';
+      wordList.forEach((word, index) => {
+        const li = document.createElement('li');
+        li.innerHTML = `<span>${word}</span> <button onclick="removeWord(${index})" style="padding:2px 6px; background:#d9534f;">X</button>`;
+        ul.appendChild(li);
+      });
+    }
+
+    window.removeWord = function(index) {
+      wordList.splice(index, 1);
+      renderWordList();
+    };
+
+    document.getElementById('addWordBtn').addEventListener('click', () => {
+      const input = document.getElementById('newWord');
+      const val = input.value.trim();
+      if (val && !wordList.includes(val)) {
+        wordList.push(val);
+        input.value = '';
+        renderWordList();
+      }
+    });
+
+    document.getElementById('shortcut').addEventListener('input', (e) => {
+      checkShortcutConflict(e.target.value);
+    });
+
+    function checkShortcutConflict(shortcut) {
+      const warning = document.getElementById('shortcut-warning');
+      if (shortcut.toLowerCase().includes('alt+space')) {
+        warning.textContent = 'Warning: Alt+Space is reserved or conflicts with window management on some Windows configurations.';
+      } else {
+        warning.textContent = '';
+      }
+    }
+
+    document.getElementById('saveBtn').addEventListener('click', async () => {
+      const newConfig = {
+        shortcut: document.getElementById('shortcut').value,
+        modelPath: document.getElementById('modelPath').value,
+        handsFreeLongPauseMs: parseInt(document.getElementById('handsFreeLongPauseMs').value, 10) || 3000,
+        microphone: document.getElementById('microphone').value,
+        noiseCleanerEnabled: document.getElementById('noiseCleanerEnabled').checked,
+        voiceLockEnabled: document.getElementById('voiceLockEnabled').checked,
+        punctuationModelEnabled: document.getElementById('punctuationModelEnabled').checked,
+        autostart: document.getElementById('autostart').checked,
+      };
+
+      const res = await ipcRenderer.invoke('save-config', newConfig);
+      await ipcRenderer.invoke('save-wordlist', wordList);
+
+      if (res.success) {
+        alert('Settings saved successfully!');
+      } else {
+        alert('Validation error: ' + res.error);
+      }
+    });
+
+    document.getElementById('deleteDataBtn').addEventListener('click', async () => {
+      if (confirm('Are you sure you want to delete all local data (history, word list, voiceprint, settings)? This cannot be undone.')) {
+        await ipcRenderer.invoke('delete-local-data');
+        alert('All local data deleted.');
+        loadData();
+      }
+    });
+
+    document.getElementById('exportWordListBtn').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(wordList, null, 2)], { type: 'json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'talklock-wordlist.json';
+      a.click();
+    });
+
+    loadData();
+  </script>
+</body>
+</html>
