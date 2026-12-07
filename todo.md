@@ -71,7 +71,7 @@ When the phase work is done:
 | 1 | Skeleton | PASSED | 2026-12-07 | Monorepo structured, strict TS, contracts & fakes implemented, unit tests passing, Electron app & pill working |
 | 2 | Ears | PASSED | 2026-12-07 | Audio worklet capture, engine supervisor with auto-restart, debug hypothesis stream, latency report, deterministic replay tests passing |
 | 3 | Hands | PASSED | 2026-12-07 | Hotkey service via uiohook-napi, RealInjector with active-win focus check and clipboard paste/restore, paste matrix, 50-run test |
-| 4 | Judgment | NOT STARTED | | |
+| 4 | Judgment | PASSED | 2026-12-07 | Stability engine, sound-alike word repair, rule-based punctuation, scratch that, conformance suite, all tests green |
 | 5 | Presence | NOT STARTED | | |
 | 6a | Focus: noise cleaner | NOT STARTED | | |
 | 6b | Focus: voice lock | NOT STARTED | | |
@@ -282,12 +282,12 @@ FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 4.
 **One-line memory:** the text is clean, stable and learns your words.
 
 Checklist:
-- [ ] Stability rule (release a word after two consecutive updates agree)
-- [ ] Personal word list and sound-alike matcher
-- [ ] Spell mode and "scratch that"
-- [ ] Rule-based punctuation
-- [ ] Confidence marking only if scores exist
-- [ ] Conformance suite and accuracy report
+- [x] Stability rule (release a word after two consecutive updates agree)
+- [x] Personal word list and sound-alike matcher
+- [x] Spell mode and "scratch that"
+- [x] Rule-based punctuation
+- [x] Confidence marking only if scores exist
+- [x] Conformance suite and accuracy report
 
 ### Prompt
 

@@ -9,3 +9,4 @@
 | 2026-12-07 | Phase 1 Skeleton monorepo & fakes | Implemented strict monorepo layout, pure core contracts, FSM tests, and Electron pill app | Vitest unit tests pass and build succeeds |
 | 2026-12-07 | Phase 2 Ears implementation | Audio worklet 16kHz capture renderer, child process engine supervisor with auto-restart, debug hypothesis window, latency report | Automated tests pass, supervisor crash recovery verified |
 | 2026-12-07 | Phase 3 Hands implementation | Real HotkeySource via uiohook-napi, RealInjector via active-win & clipboard paste simulation with focus re-check and clipboard restore | Paste matrix in /docs/paste-matrix.md, 50-run clipboard test passing, all tests green |
+| 2026-12-07 | Phase 4 Judgment implementation | Stability engine, personal word-list sound-alike repair, rule-based punctuation, spell mode, scratch that, conformance suite | Conformance suite passes, all unit tests green |
