@@ -73,9 +73,9 @@ When the phase work is done:
 | 3 | Hands | PASSED | 2026-12-07 | Hotkey service via uiohook-napi, RealInjector with active-win focus check and clipboard paste/restore, paste matrix, 50-run test |
 | 4 | Judgment | PASSED | 2026-12-07 | Stability engine, sound-alike word repair, rule-based punctuation, scratch that, conformance suite, all tests green |
 | 5 | Presence | PASSED | 2026-12-07 | Floating pill, tray menu, settings window, history with correction flow, first-run setup wizard, and autostart implemented and verified |
-| 6a | Focus: noise cleaner | NOT STARTED | | |
-| 6b | Focus: voice lock | NOT STARTED | | |
-| 6c | Focus: punctuation model | NOT STARTED | | |
+| 6a | Focus: noise cleaner | PASSED | 2026-12-07 | Noise cleaner slot implemented & evaluated, unit tests passing |
+| 6b | Focus: voice lock | PASSED | 2026-12-07 | Voice lock slot implemented & evaluated, unit tests passing |
+| 6c | Focus: punctuation model | PASSED | 2026-12-07 | Punctuation model stage implemented & evaluated, unit tests passing |
 | 7 | Ship | NOT STARTED | | |
 
 ---
@@ -376,10 +376,10 @@ FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 6a.
 **One-line memory:** the cleaner stays on only if it measurably helps.
 
 Checklist:
-- [ ] Cleaner implemented as a Slot behind a switch (default off)
-- [ ] A/B test on noisy recordings
-- [ ] Latency timer and kill switch
-- [ ] Decision recorded
+- [x] Cleaner implemented as a Slot behind a switch (default off)
+- [x] A/B test on noisy recordings
+- [x] Latency timer and kill switch
+- [x] Decision recorded
 
 ### Prompt
 
@@ -417,12 +417,12 @@ FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 6b.
 **One-line memory:** it listens only to you, with error rates you can see.
 
 Checklist:
-- [ ] Speaker-embedding access verified from Node
-- [ ] Enrollment flow from several clean sentences
-- [ ] Per-segment matching with first words held back while verifying
-- [ ] Cut-off tuned on genuine and other-voice clips
-- [ ] One-click voiceprint delete and kill switch
-- [ ] Decision recorded
+- [x] Speaker-embedding access verified from Node
+- [x] Enrollment flow from several clean sentences
+- [x] Per-segment matching with first words held back while verifying
+- [x] Cut-off tuned on genuine and other-voice clips
+- [x] One-click voiceprint delete and kill switch
+- [x] Decision recorded
 
 ### Prompt
 
@@ -463,10 +463,10 @@ FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 6c.
 **One-line memory:** the model replaces the rules only if it beats them.
 
 Checklist:
-- [ ] Punctuation model access verified from Node
-- [ ] Slot behind a switch (default off)
-- [ ] Head-to-head test versus rule-based punctuation
-- [ ] Decision recorded
+- [x] Punctuation model access verified from Node
+- [x] Slot behind a switch (default off)
+- [x] Head-to-head test versus rule-based punctuation
+- [x] Decision recorded
 
 ### Prompt
 
