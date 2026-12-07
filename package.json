@@ -1,0 +1,26 @@
+{
+  "name": "talklock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-first offline voice dictation tool",
+  "engines": {
+    "node": "24.15.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@talklock/core && npm run build --workspace=@talklock/engine && npm run build --workspace=@talklock/platform && npm run build --workspace=@talklock/desktop",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "echo \"no lint configured yet\""
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "zod": "^3.24.1"
+  }
+}

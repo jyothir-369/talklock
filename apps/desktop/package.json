@@ -1,0 +1,15 @@
+{
+  "name": "@talklock/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@talklock/core": "1.0.0",
+    "@talklock/engine": "1.0.0",
+    "@talklock/platform": "1.0.0"
+  }
+}

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>TalkLock Pill</title>
+  <style>
+    body {
+      margin: 0;
+      background: rgba(20, 20, 20, 0.85);
+      color: white;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      overflow: hidden;
+      border-radius: 20px;
+      -webkit-app-region: drag;
+    }
+    .pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      background: #2d2d2d;
+      border: 1px solid #444;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #888;
+    }
+    .dot.IDLE { background: #888; }
+    .dot.ARMED { background: #f0ad4e; }
+    .dot.LISTENING { background: #d9534f; animation: pulse 1s infinite; }
+    .dot.VERIFYING { background: #5bc0de; }
+    .dot.LOCKED { background: #f0ad4e; }
+    .dot.FLUSH { background: #5cb85c; }
+    @keyframes pulse {
+      0% { opacity: 1; }
+      50% { opacity: 0.4; }
+      100% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="pill">
+    <div id="dot" class="dot IDLE"></div>
+    <span id="statustext">TalkLock: IDLE</span>
+  </div>
+  <script>
+    const { ipcRenderer } = require('electron');
+    ipcRenderer.on('state-update', (event, state) => {
+      const dot = document.getElementById('dot');
+      const text = document.getElementById('statustext');
+      dot.className = `dot ${state}`;
+      text.textContent = `TalkLock: ${state}`;
+    });
+  </script>
+</body>
+</html>

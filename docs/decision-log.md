@@ -1,0 +1,9 @@
+# Decision Log
+
+| Date | What | Why | Evidence |
+| --- | --- | --- | --- |
+| 2026-12-07 | Primary OS: Windows 11 (win32) | User's running environment and target OS for v1. | S8 OS detection |
+| 2026-12-07 | Stack: TypeScript, Electron, React, sherpa-onnx-node, uiohook-napi | Verified open-source feasibility and local-first offline execution. | S0-S8 spikes |
+| 2026-12-07 | Recognizer: sherpa-onnx streaming English Zipformer | Verified streaming API, low real-time factor, offline support. | S0, S1 spike reports |
+| 2026-12-07 | Active-window library: active-win / get-windows candidate | Chosen for cross-platform window title & focus verification. | S7 spike report |
+| 2026-12-07 | Phase 1 Skeleton monorepo & fakes | Implemented strict monorepo layout, pure core contracts, FSM tests, and Electron pill app | Vitest unit tests pass and build succeeds |
