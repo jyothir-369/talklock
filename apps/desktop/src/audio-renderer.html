@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Audio Capture Renderer</title>
+</head>
+<body>
+  <script>
+    const { ipcRenderer } = require('electron');
+    async function startCapture() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const audioCtx = new AudioContext({ sampleRate: 16000 });
+        const source = audioCtx.createMediaStreamSource(stream);
+        await audioCtx.audioWorklet.addModule('audio-worklet-processor.js');
+        const node = new AudioWorkletNode(audioCtx, 'pcm-processor');
+        node.port.onmessage = (event) => {
+          const pcmData = event.data;
+          ipcRenderer.send('audio-frame', {
+            samples: Array.from(pcmData),
+            sampleRate: 16000,
+            tMs: performance.now()
+          });
+        };
+        source.connect(node);
+        node.connect(audioCtx.destination);
+      } catch (err) {
+        console.error('Microphone access error:', err);
+        ipcRenderer.send('microphone-error', err.message);
+      }
+    }
+    startCapture();
+  </script>
+</body>
+</html>

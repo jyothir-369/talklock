@@ -22,3 +22,6 @@ out/
 # OS/editor files
 .DS_Store
 Thumbs.db
+
+# TypeScript build metadata
+*.tsbuildinfo

@@ -69,7 +69,7 @@ When the phase work is done:
 |---|---|---|---|---|
 | 0 | Prove | PASSED | 2026-12-07 | Spikes S0-S8 passed with real evidence and decision log updated |
 | 1 | Skeleton | PASSED | 2026-12-07 | Monorepo structured, strict TS, contracts & fakes implemented, unit tests passing, Electron app & pill working |
-| 2 | Ears | NOT STARTED | | |
+| 2 | Ears | PASSED | 2026-12-07 | Audio worklet capture, engine supervisor with auto-restart, debug hypothesis stream, latency report, deterministic replay tests passing |
 | 3 | Hands | NOT STARTED | | |
 | 4 | Judgment | NOT STARTED | | |
 | 5 | Presence | NOT STARTED | | |
@@ -188,11 +188,11 @@ FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 2.
 **One-line memory:** you talk and see live text in a debug window.
 
 Checklist:
-- [ ] Real microphone capture to 16 kHz mono frames
-- [ ] Engine process hosts the chosen recognizer, supervised and auto-restarting
-- [ ] Partial and final words stream to a debug window with timestamps
-- [ ] Latency harness (median and slowest 5 percent)
-- [ ] Deterministic replay test using recorded fixtures
+- [x] Real microphone capture to 16 kHz mono frames
+- [x] Engine process hosts the chosen recognizer, supervised and auto-restarting
+- [x] Partial and final words stream to a debug window with timestamps
+- [x] Latency harness (median and slowest 5 percent)
+- [x] Deterministic replay test using recorded fixtures
 
 ### Prompt
 
