@@ -70,7 +70,7 @@ When the phase work is done:
 | 0 | Prove | PASSED | 2026-12-07 | Spikes S0-S8 passed with real evidence and decision log updated |
 | 1 | Skeleton | PASSED | 2026-12-07 | Monorepo structured, strict TS, contracts & fakes implemented, unit tests passing, Electron app & pill working |
 | 2 | Ears | PASSED | 2026-12-07 | Audio worklet capture, engine supervisor with auto-restart, debug hypothesis stream, latency report, deterministic replay tests passing |
-| 3 | Hands | NOT STARTED | | |
+| 3 | Hands | PASSED | 2026-12-07 | Hotkey service via uiohook-napi, RealInjector with active-win focus check and clipboard paste/restore, paste matrix, 50-run test |
 | 4 | Judgment | NOT STARTED | | |
 | 5 | Presence | NOT STARTED | | |
 | 6a | Focus: noise cleaner | NOT STARTED | | |
@@ -234,12 +234,12 @@ FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 3.
 **One-line memory:** your words land at your cursor in the apps you use.
 
 Checklist:
-- [ ] Hotkey service: hold, double-tap hands-free, tap or Esc to stop, long pause to stop
-- [ ] Injector: capture target, re-check focus, paste, restore clipboard after the target reads it
-- [ ] Per-OS adapters behind the contracts
-- [ ] Configurable shortcut with conflict detection
-- [ ] Paste matrix passes on the primary OS
-- [ ] 50-run clipboard safety test
+- [x] Hotkey service: hold, double-tap hands-free, tap or Esc to stop, long pause to stop
+- [x] Injector: capture target, re-check focus, paste, restore clipboard after the target reads it
+- [x] Per-OS adapters behind the contracts
+- [x] Configurable shortcut with conflict detection
+- [x] Paste matrix passes on the primary OS
+- [x] 50-run clipboard safety test
 
 ### Prompt
 

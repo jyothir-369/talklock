@@ -8,6 +8,8 @@
     "build": "tsc"
   },
   "dependencies": {
-    "@talklock/core": "1.0.0"
+    "@talklock/core": "1.0.0",
+    "active-win": "^8.2.1",
+    "uiohook-napi": "^1.5.5"
   }
 }
