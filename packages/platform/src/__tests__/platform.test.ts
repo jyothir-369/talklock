@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { FakeHotkeySource, FakeInjector, RealHotkeySource, RealInjector, checkShortcutConflict } from '../index.js';
-import { uIOhook, UiohookKey } from 'uiohook-napi';
+import { uIOhook, UiohookKey } from '../uiohook.js';
 import { clipboard } from 'electron';
 
 vi.mock('electron', () => ({
