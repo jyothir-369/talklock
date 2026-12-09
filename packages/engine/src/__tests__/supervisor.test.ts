@@ -203,23 +203,57 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
     }
   });
 
-  it('should prevent stop/start race and ensure exactly one active worker remains even on delayed old-child exit', async () => {
+  it('should prevent stop/start race with deterministic child-process tracking and delayed old child exit', async () => {
     const supervisor = new EngineSupervisor();
-    supervisor.start();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const child1 = supervisor.getChild();
-    expect(child1).not.toBeNull();
+    const spawnedChildren: any[] = [];
 
-    // Rapid stop and restart
+    const originalSpawn = (supervisor as any).spawnChild.bind(supervisor);
+    (supervisor as any).spawnChild = function() {
+      originalSpawn();
+      if (this.child) {
+        spawnedChildren.push(this.child);
+      }
+    };
+
+    supervisor.start();
+    await new Promise((resolve) => {
+      const check = setInterval(() => {
+        if (spawnedChildren.length > 0) {
+          clearInterval(check);
+          resolve(true);
+        }
+      }, 10);
+    });
+
+    const child1 = spawnedChildren[0];
+    expect(child1).toBeDefined();
+
+    // Rapid stop and start
     supervisor.stop();
     supervisor.start();
-    await new Promise((resolve) => setTimeout(resolve, 300));
 
-    const child2 = supervisor.getChild();
-    expect(child2).not.toBeNull();
+    await new Promise((resolve) => {
+      const check = setInterval(() => {
+        if (spawnedChildren.length > 1) {
+          clearInterval(check);
+          resolve(true);
+        }
+      }, 10);
+    });
 
+    const child2 = spawnedChildren[1];
+    expect(child2).toBeDefined();
+    expect(child2).not.toBe(child1);
+
+    // Deterministically delay and trigger exit of old child (child1)
+    if (child1.emit) {
+      child1.emit('exit', 0, null);
+    }
+
+    // Assert that exactly one live worker remains (child2 is active, supervisor.getChild() is child2)
     expect(supervisor.getChild()).toBe(child2);
     expect(supervisor.getChild()?.killed).not.toBe(true);
+    expect(spawnedChildren.filter(c => c === supervisor.getChild()).length).toBe(1);
 
     supervisor.stop();
   });

@@ -297,6 +297,35 @@ describe('TalkLock Phase 2 Pipeline Fixes & Tests (Continued)', () => {
     expect(supervisorStopped).toBe(true);
     expect(supervisorStarted).toBe(true);
 
+    // Success path test for executeMicrophoneStoppedHandler
+    let historySaved: any[] = [];
+    const mockInjector = {
+      insert: vi.fn().mockResolvedValue('pasted'),
+      captureTarget: () => ({ title: 'Test App', id: 1 })
+    };
+
+    const resultSuccess = await executeMicrophoneStoppedHandler(
+      { sessionId: 500, flushSuccess: true },
+      500,
+      mockSupervisor,
+      async () => true, // successful stop acknowledgement
+      {
+        sessionCancelled: false,
+        bufferedHypotheses: [{ words: [{ text: 'Hello' }, { text: 'world' }] }],
+        injector: mockInjector,
+        target: { title: 'Test App', id: 1 },
+        loadHistory: () => [],
+        saveHistory: (h) => { historySaved = h; },
+      }
+    );
+
+    expect(resultSuccess.sessionCleared).toBe(true);
+    expect(resultSuccess.workerRecovered).toBe(false);
+    expect(resultSuccess.insertedText).toBe(true);
+    expect(mockInjector.insert).toHaveBeenCalledWith('Hello world', { title: 'Test App', id: 1 });
+    expect(historySaved.length).toBe(1);
+    expect(historySaved[0].text).toBe('Hello world');
+
     // Failure case 3: EngineSupervisor stop/start race prevention test using production EngineSupervisor
     const supervisor = new EngineSupervisor();
     supervisor.start();

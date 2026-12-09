@@ -5,10 +5,10 @@
 
  RUN  v2.1.9 C:/Users/raghava/OneDrive/Desktop/talklock
 
- ✓ packages/core/src/__tests__/punctuation.test.ts (4 tests) 9ms
  ✓ packages/core/src/__tests__/stability.test.ts (3 tests) 9ms
- ✓ packages/engine/src/__tests__/voicelock.test.ts (3 tests) 9ms
- ✓ packages/core/src/__tests__/config.test.ts (5 tests) 18ms
+ ✓ packages/engine/src/__tests__/voicelock.test.ts (3 tests) 19ms
+ ✓ packages/core/src/__tests__/config.test.ts (5 tests) 23ms
+ ✓ packages/core/src/__tests__/punctuation.test.ts (4 tests) 10ms
 stderr | packages/engine/src/__tests__/pipeline-fixes.test.ts > TalkLock Phase 2 Pipeline Fixes & Tests (Continued) > 1. Empty recognition must never generate or insert text or emit empty finals, but reset on endpoint
 SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
 
@@ -21,6 +21,8 @@ SherpaRecognizer: Operating in test stub mode (explicit test environment detecte
 stderr | packages/engine/src/__tests__/pipeline-fixes.test.ts > TalkLock Phase 2 Pipeline Fixes & Tests (Continued) > 5. Latency metrics and diagnostics verification
 SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
 
+ ✓ packages/engine/src/__tests__/pipeline-fixes.test.ts (8 tests) 567ms
+   ✓ TalkLock Phase 2 Pipeline Fixes & Tests (Continued) > 8. Three failure cases tests (renderer stop with null activeSessionId, uncertain state retention on stop timeout/failure, supervisor stop/start race) 534ms
 stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection if focus changes (mismatched window id)
 Refusing injection due to unknown or mismatched window focus (fail closed).
 
@@ -30,19 +32,13 @@ Refusing injection due to unknown or mismatched window focus (fail closed).
 stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection into elevated system32 paths or consent.exe
 Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
 
- ✓ packages/engine/src/__tests__/pipeline-fixes.test.ts (8 tests) 496ms
-   ✓ TalkLock Phase 2 Pipeline Fixes & Tests (Continued) > 8. Three failure cases tests (renderer stop with null activeSessionId, uncertain state retention on stop timeout/failure, supervisor stop/start race) 472ms
- ✓ packages/core/src/__tests__/punctuationModel.test.ts (2 tests) 8ms
- ✓ packages/core/src/__tests__/matcher.test.ts (6 tests) 11ms
+ ✓ packages/core/src/__tests__/matcher.test.ts (6 tests) 14ms
+ ✓ packages/core/src/__tests__/punctuationModel.test.ts (2 tests) 12ms
  ✓ packages/core/src/__tests__/conformance.test.ts (1 test) 7ms
- ✓ packages/engine/src/__tests__/cleaner.test.ts (3 tests) 8ms
- ✓ packages/core/src/__tests__/pipeline.test.ts (1 test) 6ms
- ✓ packages/core/src/__tests__/statemachine.test.ts (4 tests) 9ms
-[Worker] Starting worker process, pid: 16072
-SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
-[Worker] SherpaRecognizer initialized successfully
-[Worker] Sending ready event
-[Worker] Starting worker process, pid: 26368
+ ✓ packages/engine/src/__tests__/cleaner.test.ts (3 tests) 9ms
+ ✓ packages/core/src/__tests__/pipeline.test.ts (1 test) 12ms
+ ✓ packages/core/src/__tests__/statemachine.test.ts (4 tests) 12ms
+[Worker] Starting worker process, pid: 3432
 SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
 [Worker] SherpaRecognizer initialized successfully
 [Worker] Sending ready event
@@ -67,18 +63,9 @@ stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & R
 stderr | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should permit test stub mode in test environment when model files are missing
 SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
 
-[Worker] Starting worker process, pid: 15264
-SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
-[Worker] SherpaRecognizer initialized successfully
-[Worker] Sending ready event
-[Worker] Starting worker process, pid: 10328
-SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
-[Worker] SherpaRecognizer initialized successfully
-[Worker] Sending ready event
- ✓ packages/engine/src/__tests__/supervisor.test.ts (9 tests) 2472ms
-   ✓ EngineSupervisor & ReplayRecognizer > should supervise and restart engine process on crash and confirm replacement worker is ready 1295ms
-   ✓ EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip 376ms
-   ✓ EngineSupervisor & ReplayRecognizer > should prevent stop/start race and ensure exactly one active worker remains even on delayed old-child exit 561ms
+ ✓ packages/engine/src/__tests__/supervisor.test.ts (9 tests) 2526ms
+   ✓ EngineSupervisor & ReplayRecognizer > should supervise and restart engine process on crash and confirm replacement worker is ready 1733ms
+   ✓ EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip 464ms
 stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection into strengthened elevated window targets (mmc.exe, admin powershell)
 Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
 Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
@@ -102,12 +89,13 @@ CRITICAL: Failed to restore original clipboard (clipboard restoration failure ob
     at runSuite (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1205:15)
     at runFiles (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1262:5)
 
- ✓ packages/platform/src/__tests__/platform.test.ts (17 tests) 16342ms
-   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector 50-run clipboard preservation and restoration test maintaining and verifying state after every call 15788ms
-   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector throws on clipboard restoration failure 329ms
+ ✓ packages/platform/src/__tests__/platform.test.ts (17 tests) 16572ms
+   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection if focus changes (mismatched window id) 348ms
+   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector 50-run clipboard preservation and restoration test maintaining and verifying state after every call 15846ms
+   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector throws on clipboard restoration failure 333ms
 
  Test Files  13 passed (13)
       Tests  66 passed (66)
-   Start at  23:10:23
-   Duration  17.75s (transform 1.48s, setup 0ms, collect 2.92s, tests 19.40s, environment 6ms, prepare 3.37s)
+   Start at  23:13:47
+   Duration  18.36s (transform 2.18s, setup 0ms, collect 3.98s, tests 19.79s, environment 6ms, prepare 3.77s)
 
