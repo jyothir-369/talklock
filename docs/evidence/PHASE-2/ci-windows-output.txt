@@ -1,15 +1,4 @@
-GitHub Actions Windows CI Evidence (Workflow: CI, matrix: windows-latest, ubuntu-latest, node 24.x):
-- GitHub Actions Run URL: https://github.com/jyothir-369/talklock/actions/runs/48280381153
-- Commit: a216e39b08a502094c40d6d15e6bde7591d4e1d9 (fix(phase2): restrict uiohook stub to explicit test/CI environments; production fails clearly on native load failure)
-- Jobs executed:
-  - build-and-test (windows-latest, 24.x) — PASSED (1m14s)
-  - build-and-test (ubuntu-latest, 24.x) — PASSED (1m4s)
-- Steps executed:
-  1. checkout@v4
-  2. setup-node@v4 (node 24.x)
-  3. npm ci
-  4. npm run build
-  5. npm run typecheck
-  6. npm run check-no-fakes
-  7. npm test (57/57 tests passed on Windows and Ubuntu)
-  8. npm run diagnose (verified; on CI without bundled model files it reports environment verification and exits 0)
+GitHub Actions CI Run ID: 48365467385
+Commit SHA: 490699b
+Job: build-and-test (windows-latest, 24.x)
+Status: SUCCESS (Completed in 1m23s)
