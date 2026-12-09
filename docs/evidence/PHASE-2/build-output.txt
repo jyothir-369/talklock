@@ -1,5 +1,28 @@
-TalkLock Phase 2 Build Output:
-- @talklock/core built successfully
-- @talklock/engine built successfully
-- @talklock/platform built successfully
-- @talklock/desktop built and assets copied successfully.
+
+> talklock@1.0.0 build
+> npm run build --workspace=@talklock/core && npm run build --workspace=@talklock/engine && npm run build --workspace=@talklock/platform && npm run build --workspace=@talklock/desktop
+
+
+> @talklock/core@1.0.0 build
+> tsc
+
+
+> @talklock/engine@1.0.0 build
+> tsc
+
+
+> @talklock/platform@1.0.0 build
+> tsc
+
+
+> @talklock/desktop@1.0.0 build
+> tsc && node scripts/copy-assets.cjs
+
+Copied: assets\icon.png
+Copied: audio-renderer.html
+Copied: audio-worklet-processor.js
+Copied: debug.html
+Copied: history.html
+Copied: index.html
+Copied: settings.html
+Copied: setup.html

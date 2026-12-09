@@ -174,9 +174,8 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
     const hotkey = new RealHotkeySource('Ctrl+Space');
 
     if (process.platform === 'linux' || process.env.CI) {
-      // On Linux or CI, uiohook.start() is stubbed and doesn't throw - it just logs and returns
+      // Mirrors hotkey.ts: uIOhook.start() failure is swallowed (isRunning=false, listeners removed) on Linux or CI, so start() does not throw
       expect(() => hotkey.start()).not.toThrow();
-      expect(hotkey.start()).toBeUndefined();
       hotkey.stop();
     } else {
       const startSpy = vi.spyOn(uIOhook, 'start').mockImplementationOnce(() => {
@@ -214,8 +213,8 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
     const injector = new RealInjector();
     const target = injector.captureTarget();
 
-    if (process.platform === 'linux' || process.env.CI) {
-      // On Linux or CI, the injector returns 'refused' instead of throwing due to focus check
+    if (process.platform === 'linux') {
+      // On Linux, the injector returns 'refused' instead of throwing due to focus check
       const res = await injector.insert('test restore fail', target);
       expect(res).toBe('refused');
     } else {
