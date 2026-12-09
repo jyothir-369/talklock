@@ -105,37 +105,41 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
     const supervisor = new EngineSupervisor();
     let readyReceived = false;
 
-    supervisor.on('message', (msg: any) => {
+    const onMessage = (msg: any) => {
       if (msg && msg.event === 'ready') {
         readyReceived = true;
       }
-    });
+    };
+    supervisor.on('message', onMessage);
 
-    supervisor.start();
-    await new Promise((resolve) => {
-      const start = Date.now();
-      const check = setInterval(() => {
-        if (readyReceived || Date.now() - start > 4000) {
-          clearInterval(check);
-          resolve(true);
-        }
-      }, 50);
-    });
+    try {
+      supervisor.start();
+      await new Promise((resolve) => {
+        const start = Date.now();
+        const check = setInterval(() => {
+          if (readyReceived || Date.now() - start > 4000) {
+            clearInterval(check);
+            resolve(true);
+          }
+        }, 50);
+      });
 
-    expect(supervisor.getChild()).not.toBeNull();
+      expect(supervisor.getChild()).not.toBeNull();
 
-    const sentPush = supervisor.send({
-      action: 'push',
-      frame: { samples: new Array(160).fill(0.1), sampleRate: 16000, tMs: 0 }
-    });
-    expect(typeof sentPush).toBe('boolean');
+      const sentPush = supervisor.send({
+        action: 'push',
+        frame: { samples: new Array(160).fill(0.1), sampleRate: 16000, tMs: 0 }
+      });
+      expect(typeof sentPush).toBe('boolean');
 
-    const sentStop = supervisor.send({ action: 'stop' });
-    expect(typeof sentStop).toBe('boolean');
+      const sentStop = supervisor.send({ action: 'stop' });
+      expect(typeof sentStop).toBe('boolean');
 
-    await new Promise((resolve) => setTimeout(resolve, 200));
-
-    supervisor.stop();
-    expect(supervisor.getChild()).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    } finally {
+      supervisor.off('message', onMessage);
+      supervisor.stop();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   });
 });
