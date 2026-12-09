@@ -50,7 +50,11 @@ export class SherpaRecognizer implements Recognizer {
       this.recognizer = new sherpaOnnx.OnlineRecognizer(config);
       this.stream = this.recognizer.createStream();
     } else {
-      console.warn('SherpaRecognizer: Model files not found at ' + this.modelDir + '. Operating in test stub mode.');
+      const isTestEnv = process.env.VITEST || process.env.NODE_ENV === 'test';
+      if (!isTestEnv) {
+        throw new Error(`Fatal: Sherpa-onnx model files not found at ${this.modelDir}. Missing model stub mode is forbidden in normal app runtime.`);
+      }
+      console.warn('SherpaRecognizer: Model files not found at ' + this.modelDir + '. Operating in test stub mode (VITEST/test environment detected).');
       this.recognizer = {
         createStream: () => ({}),
         isReady: () => false,

@@ -101,13 +101,20 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
     expect(supervisor.getChild()).toBeNull();
   });
 
-  it('should test genuine frame-processing and flush-acknowledgement using the real worker path', async () => {
-    const supervisor = new EngineSupervisor();
+  it('should test asserted worker-level frame-processing and flush/stop acknowledgement', async () => {
+    const workerScript = path.resolve(__dirname, 'fixtures/test-worker.js');
+    const supervisor = new EngineSupervisor({ workerScript });
     let readyReceived = false;
+    let partialReceived = false;
+    let finalReceived = false;
 
     const onMessage = (msg: any) => {
       if (msg && msg.event === 'ready') {
         readyReceived = true;
+      } else if (msg && msg.event === 'partial') {
+        partialReceived = true;
+      } else if (msg && msg.event === 'final' && msg.hypothesis?.words?.[0]?.text === 'flushed') {
+        finalReceived = true;
       }
     };
     supervisor.on('message', onMessage);
@@ -124,18 +131,39 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
         }, 50);
       });
 
+      expect(readyReceived).toBe(true);
       expect(supervisor.getChild()).not.toBeNull();
 
       const sentPush = supervisor.send({
         action: 'push',
         frame: { samples: new Array(160).fill(0.1), sampleRate: 16000, tMs: 0 }
       });
-      expect(typeof sentPush).toBe('boolean');
+      expect(sentPush).toBe(true);
+
+      await new Promise((resolve) => {
+        const start = Date.now();
+        const check = setInterval(() => {
+          if (partialReceived || Date.now() - start > 2000) {
+            clearInterval(check);
+            resolve(true);
+          }
+        }, 20);
+      });
+      expect(partialReceived).toBe(true);
 
       const sentStop = supervisor.send({ action: 'stop' });
-      expect(typeof sentStop).toBe('boolean');
+      expect(sentStop).toBe(true);
 
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await new Promise((resolve) => {
+        const start = Date.now();
+        const check = setInterval(() => {
+          if (finalReceived || Date.now() - start > 2000) {
+            clearInterval(check);
+            resolve(true);
+          }
+        }, 20);
+      });
+      expect(finalReceived).toBe(true);
     } finally {
       supervisor.off('message', onMessage);
       supervisor.stop();
