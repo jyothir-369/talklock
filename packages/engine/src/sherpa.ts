@@ -17,7 +17,7 @@ export class SherpaRecognizer implements Recognizer {
   private threads: number;
   private stubFrameCount = 0;
 
-  constructor(threads = 2, customModelDir?: string) {
+  constructor(threads = 2, customModelDir?: string, options?: { testEnvOverride?: boolean }) {
     this.threads = threads;
     if (customModelDir) {
       this.modelDir = customModelDir;
@@ -44,7 +44,7 @@ export class SherpaRecognizer implements Recognizer {
     console.log('[SherpaRecognizer debug] tokens exists:', fs.existsSync(tokens), tokens);
 
     const hasModelFiles = fs.existsSync(encoder) && fs.existsSync(decoder) && fs.existsSync(joiner) && fs.existsSync(tokens);
-    const isTestEnv = process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
+    const isTestEnv = options?.testEnvOverride ?? (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test');
     const forceStub = process.env.TALKLOCK_USE_STUBS === 'true' || isTestEnv;
 
     if (process.env.TALKLOCK_USE_STUBS === 'true' && !isTestEnv) {

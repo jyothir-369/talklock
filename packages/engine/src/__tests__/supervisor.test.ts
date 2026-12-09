@@ -176,53 +176,24 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
   });
 
   it('should throw fatal error in production mode when model files are missing', () => {
-    const originalVitest = process.env.VITEST;
-    const originalNodeEnv = process.env.NODE_ENV;
-    delete process.env.VITEST;
-    process.env.NODE_ENV = 'production';
-
     const nonExistentDir = path.join(__dirname, 'nonexistent-models');
-
-    try {
-      expect(() => new SherpaRecognizer(2, nonExistentDir)).toThrow(/Sherpa-onnx model files not found/);
-    } finally {
-      if (originalVitest) process.env.VITEST = originalVitest;
-      if (originalNodeEnv) process.env.NODE_ENV = originalNodeEnv;
-    }
+    expect(() => new SherpaRecognizer(2, nonExistentDir, { testEnvOverride: false })).toThrow(/Sherpa-onnx model files not found/);
   });
 
   it('should permit test stub mode in test environment when model files are missing', () => {
-    const originalVitest = process.env.VITEST;
-    process.env.VITEST = 'true';
-
     const nonExistentDir = path.join(__dirname, 'nonexistent-models');
-
-    try {
-      const recognizer = new SherpaRecognizer(2, nonExistentDir);
-      expect(recognizer).toBeDefined();
-      expect(recognizer.describe()).toHaveProperty('kind', 'streaming-zipformer');
-    } finally {
-      if (originalVitest) {
-        process.env.VITEST = originalVitest;
-      } else {
-        delete process.env.VITEST;
-      }
-    }
+    const recognizer = new SherpaRecognizer(2, nonExistentDir, { testEnvOverride: true });
+    expect(recognizer).toBeDefined();
+    expect(recognizer.describe()).toHaveProperty('kind', 'streaming-zipformer');
   });
 
   it('should reject TALKLOCK_USE_STUBS=true outside test mode', () => {
-    const originalVitest = process.env.VITEST;
     const originalStubs = process.env.TALKLOCK_USE_STUBS;
-    const originalNodeEnv = process.env.NODE_ENV;
-    delete process.env.VITEST;
-    process.env.NODE_ENV = 'production';
     process.env.TALKLOCK_USE_STUBS = 'true';
 
     try {
-      expect(() => new SherpaRecognizer()).toThrow(/Forced stub mode is forbidden/);
+      expect(() => new SherpaRecognizer(2, undefined, { testEnvOverride: false })).toThrow(/Forced stub mode is forbidden/);
     } finally {
-      if (originalVitest) process.env.VITEST = originalVitest;
-      if (originalNodeEnv) process.env.NODE_ENV = originalNodeEnv;
       if (originalStubs) {
         process.env.TALKLOCK_USE_STUBS = originalStubs;
       } else {
