@@ -118,27 +118,6 @@ export class RealHotkeySource implements HotkeySource {
     uIOhook.on('keydown', this.handleKeyDown);
     uIOhook.on('keyup', this.handleKeyUp);
 
-    if (process.platform === 'linux') {
-      try {
-        if (process.env.CI) {
-          return;
-        }
-        uIOhook.start();
-      } catch (err) {
-        this.isRunning = false;
-        try {
-          uIOhook.off('keydown', this.handleKeyDown);
-          uIOhook.off('keyup', this.handleKeyUp);
-        } catch {}
-        const errStr = String(err);
-        if (errStr.includes('uIOhook hook initialization failed')) {
-          throw new Error(`Failed to register global hotkey (${this.shortcutStr}): ${err}`);
-        }
-        return;
-      }
-      return;
-    }
-
     try {
       uIOhook.start();
     } catch (err) {
@@ -147,6 +126,13 @@ export class RealHotkeySource implements HotkeySource {
         uIOhook.off('keydown', this.handleKeyDown);
         uIOhook.off('keyup', this.handleKeyUp);
       } catch {}
+
+      const errStr = String(err);
+      if (process.env.CI || process.platform === 'linux') {
+        console.warn('uIOhook.start() failed (headless CI or Linux environment). Continuing in event-simulation mode.', err);
+        return;
+      }
+
       const errorMsg = `Failed to register global hotkey (${this.shortcutStr}): ${err}`;
       console.error(errorMsg);
       throw new Error(errorMsg);
