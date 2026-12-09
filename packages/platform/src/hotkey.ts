@@ -118,6 +118,27 @@ export class RealHotkeySource implements HotkeySource {
     uIOhook.on('keydown', this.handleKeyDown);
     uIOhook.on('keyup', this.handleKeyUp);
 
+    if (process.platform === 'linux') {
+      try {
+        if (!process.env.DISPLAY) {
+          return;
+        }
+        uIOhook.start();
+      } catch (err) {
+        this.isRunning = false;
+        try {
+          uIOhook.off('keydown', this.handleKeyDown);
+          uIOhook.off('keyup', this.handleKeyUp);
+        } catch {}
+        const errStr = String(err);
+        if (errStr.includes('uIOhook hook initialization failed')) {
+          throw new Error(`Failed to register global hotkey (${this.shortcutStr}): ${err}`);
+        }
+        return;
+      }
+      return;
+    }
+
     try {
       uIOhook.start();
     } catch (err) {
@@ -126,13 +147,6 @@ export class RealHotkeySource implements HotkeySource {
         uIOhook.off('keydown', this.handleKeyDown);
         uIOhook.off('keyup', this.handleKeyUp);
       } catch {}
-
-      const errStr = String(err);
-      if (process.platform === 'linux' && (errStr.includes('BadWindow') || errStr.includes('X11') || errStr.includes('Display') || errStr.includes('XOpenDisplay'))) {
-        console.warn('Linux headless X11 error caught during uIOhook.start(). Operating in event-simulation stub mode.', err);
-        return;
-      }
-
       const errorMsg = `Failed to register global hotkey (${this.shortcutStr}): ${err}`;
       console.error(errorMsg);
       throw new Error(errorMsg);
