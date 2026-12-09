@@ -1,6 +1,6 @@
 import { Injector, TargetWindow } from '@talklock/core';
 import activeWindow from 'active-win';
-import { uIOhook, UiohookKey } from 'uiohook-napi';
+import { uIOhook, UiohookKey } from './uiohook.js';
 import { clipboard } from 'electron';
 
 export class RealInjector implements Injector {
