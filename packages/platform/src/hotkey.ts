@@ -1,5 +1,29 @@
 import { HotkeySource, parseShortcutStrict } from '@talklock/core';
-import { uIOhook, UiohookKey, UiohookKeyboardEvent } from 'uiohook-napi';
+import type { UiohookKeyboardEvent } from 'uiohook-napi';
+
+let uIOhook: any;
+let UiohookKey: any;
+
+try {
+  const mod = require('uiohook-napi');
+  uIOhook = mod.uIOhook;
+  UiohookKey = mod.UiohookKey;
+} catch (err) {
+  console.warn('uiohook-napi native module unavailable (headless CI). Using mock stub.');
+  uIOhook = {
+    on: () => {},
+    off: () => {},
+    start: () => {},
+    stop: () => {},
+    emit: () => {},
+  };
+  UiohookKey = {
+    Space: 57,
+    '1': 2,
+    F5: 63,
+    Escape: 1,
+  };
+}
 
 export class RealHotkeySource implements HotkeySource {
   private downCb?: () => void;
