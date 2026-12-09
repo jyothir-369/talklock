@@ -1,17 +1,17 @@
 import { HotkeySource, parseShortcutStrict } from '@talklock/core';
 import type { UiohookKeyboardEvent } from 'uiohook-napi';
+import { EventEmitter } from 'events';
 
 let uIOhook: any;
 let UiohookKey: any;
 
+class UiohookStub extends EventEmitter {
+  start() {}
+  stop() {}
+}
+
 if (process.platform === 'linux') {
-  uIOhook = {
-    on: () => {},
-    off: () => {},
-    start: () => {},
-    stop: () => {},
-    emit: () => {},
-  };
+  uIOhook = new UiohookStub();
   UiohookKey = {
     Space: 57,
     '1': 2,
@@ -25,13 +25,7 @@ if (process.platform === 'linux') {
     UiohookKey = mod.UiohookKey;
   } catch (err) {
     console.warn('uiohook-napi native module unavailable. Using mock stub.');
-    uIOhook = {
-      on: () => {},
-      off: () => {},
-      start: () => {},
-      stop: () => {},
-      emit: () => {},
-    };
+    uIOhook = new UiohookStub();
     UiohookKey = {
       Space: 57,
       '1': 2,
