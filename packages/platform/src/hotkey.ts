@@ -121,22 +121,20 @@ export class RealHotkeySource implements HotkeySource {
     try {
       uIOhook.start();
     } catch (err) {
-      if (process.platform === 'linux') {
-        console.warn('Linux environment detected: uIOhook.start() failed or running headless. Continuing in event-emitter simulation mode.', err);
-        this.isRunning = false;
-        try {
-          uIOhook.off('keydown', this.handleKeyDown);
-          uIOhook.off('keyup', this.handleKeyUp);
-        } catch {}
-        return;
-      }
-      const errorMsg = `Failed to register global hotkey (${this.shortcutStr}): ${err}`;
-      console.error(errorMsg);
       this.isRunning = false;
       try {
         uIOhook.off('keydown', this.handleKeyDown);
         uIOhook.off('keyup', this.handleKeyUp);
       } catch {}
+
+      const errStr = String(err);
+      if (process.platform === 'linux' && (errStr.includes('BadWindow') || errStr.includes('X11') || errStr.includes('Display') || errStr.includes('XOpenDisplay'))) {
+        console.warn('Linux headless X11 error caught during uIOhook.start(). Operating in event-simulation stub mode.', err);
+        return;
+      }
+
+      const errorMsg = `Failed to register global hotkey (${this.shortcutStr}): ${err}`;
+      console.error(errorMsg);
       throw new Error(errorMsg);
     }
   }
