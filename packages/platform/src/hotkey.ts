@@ -4,12 +4,7 @@ import type { UiohookKeyboardEvent } from 'uiohook-napi';
 let uIOhook: any;
 let UiohookKey: any;
 
-try {
-  const mod = require('uiohook-napi');
-  uIOhook = mod.uIOhook;
-  UiohookKey = mod.UiohookKey;
-} catch (err) {
-  console.warn('uiohook-napi native module unavailable (headless CI). Using mock stub.');
+if (process.platform === 'linux') {
   uIOhook = {
     on: () => {},
     off: () => {},
@@ -23,6 +18,27 @@ try {
     F5: 63,
     Escape: 1,
   };
+} else {
+  try {
+    const mod = require('uiohook-napi');
+    uIOhook = mod.uIOhook;
+    UiohookKey = mod.UiohookKey;
+  } catch (err) {
+    console.warn('uiohook-napi native module unavailable. Using mock stub.');
+    uIOhook = {
+      on: () => {},
+      off: () => {},
+      start: () => {},
+      stop: () => {},
+      emit: () => {},
+    };
+    UiohookKey = {
+      Space: 57,
+      '1': 2,
+      F5: 63,
+      Escape: 1,
+    };
+  }
 }
 
 export class RealHotkeySource implements HotkeySource {
