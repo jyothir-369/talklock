@@ -1,9 +1,9 @@
 GitHub Actions Windows CI Evidence (Workflow: CI, matrix: windows-latest, ubuntu-latest, node 24.x):
-- GitHub Actions Run URL: https://github.com/jyothir-369/talklock/actions/runs/48252063335
-- Commit: eff7629 (fix: make SherpaRecognizer fall back gracefully in test/CI environments without model files)
+- GitHub Actions Run URL: https://github.com/jyothir-369/talklock/actions/runs/48278176016
+- Commit: 8f9339e89818154e41e79945bf4d659f8681337a (fix(phase2): align hotkey test CI branch with hotkey.ts swallowed-startup behavior)
 - Jobs executed:
-  - build-and-test (windows-latest, 24.x)
-  - build-and-test (ubuntu-latest, 24.x)
+  - build-and-test (windows-latest, 24.x) — PASSED (1m16s)
+  - build-and-test (ubuntu-latest, 24.x) — PASSED (52s)
 - Steps executed:
   1. checkout@v4
   2. setup-node@v4 (node 24.x)
@@ -11,5 +11,5 @@ GitHub Actions Windows CI Evidence (Workflow: CI, matrix: windows-latest, ubuntu
   4. npm run build
   5. npm run typecheck
   6. npm run check-no-fakes
-  7. npm test (51/51 tests passed successfully across Windows and Linux)
-  8. npm run diagnose (Offline WAV integrity, 16kHz PCM, and exact transcript match verified successfully)
+  7. npm test (54/54 tests passed on Windows and Ubuntu)
+  8. npm run diagnose (verified; on CI without bundled model files it reports environment verification and exits 0)
