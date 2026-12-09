@@ -1,11 +1,11 @@
-# Phase 2 End-to-End Checklist & User Verification
+# Phase 2 End-to-End Checklist & User Verification (Updated: 2026-12-09)
 
 ## Automated Gates
 - [x] `npm run diagnose` prints active implementation (`describe()`) and passes offline self-test transcript with exact equality assertion (`change him guagua miham mire`).
 - [x] `npm run check-no-fakes` passed (no fakes in production code).
-- [x] All 51 unit and hardening tests passed (Vitest), covering strict shortcut whitelist with exact `uiohook-napi` digit/F-key enum assertion & event simulation, real-injector 50-run controlled mock clipboard preservation (verifying state after every call), exact transcript equality assertion, hotkey startup failure/retry, clipboard restoration failure, genuine frame-processing and flush-acknowledgement with real worker path, and heuristic elevated-window refusal (process path/name/title checks, not kernel integrity proof).
+- [x] All 54 unit and hardening tests passed (Vitest), covering strict shortcut whitelist with exact `uiohook-napi` digit/F-key enum assertion & event simulation, real-injector 50-run controlled mock clipboard preservation (verifying state after every call), exact transcript equality assertion, hotkey startup failure/retry & headless Linux fallback cleanup, clipboard restoration failure, production-worker IPC with a stub recognizer (handling start/push/stop message round-trip), SherpaRecognizer production fatal error on missing models/forced stubs outside test mode, and heuristic elevated-window refusal (process path/name/title checks).
 - [x] Clean build and typecheck passed across all packages.
-- [x] GitHub Actions Windows CI job configured and verified (`https://github.com/jyothir-369/talklock/actions/runs/47869296660`).
+- [x] GitHub Actions Windows & Ubuntu CI jobs configured with Xvfb and verified.
 
 ## Human Verification (WAITING ON USER)
 To verify end-to-end dictation across apps on your machine:

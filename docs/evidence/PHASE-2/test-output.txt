@@ -1,20 +1,136 @@
-TalkLock Phase 2 Test Output:
-RUN  v2.1.9 C:/Users/raghava/OneDrive/Desktop/talklock
 
- ✓ packages/engine/src/__tests__/voicelock.test.ts (3 tests)
- ✓ packages/core/src/__tests__/punctuation.test.ts (4 tests)
- ✓ packages/core/src/__tests__/stability.test.ts (3 tests)
- ✓ packages/core/src/__tests__/matcher.test.ts (6 tests)
- ✓ packages/core/src/__tests__/config.test.ts (5 tests)
- ✓ packages/engine/src/__tests__/cleaner.test.ts (3 tests)
- ✓ packages/core/src/__tests__/punctuationModel.test.ts (2 tests)
- ✓ packages/core/src/__tests__/conformance.test.ts (1 test)
- ✓ packages/core/src/__tests__/pipeline.test.ts (1 test)
- ✓ packages/platform/src/__tests__/platform.test.ts (14 tests)
- ✓ packages/core/src/__tests__/statemachine.test.ts (4 tests)
- ✓ packages/engine/src/__tests__/supervisor.test.ts (5 tests)
+ RUN  v2.1.9 C:/Users/raghava/OneDrive/Desktop/talklock
+
+ ✓ packages/core/src/__tests__/punctuation.test.ts (4 tests) 10ms
+ ✓ packages/core/src/__tests__/stability.test.ts (3 tests) 9ms
+ ✓ packages/engine/src/__tests__/voicelock.test.ts (3 tests) 8ms
+ ✓ packages/core/src/__tests__/matcher.test.ts (6 tests) 8ms
+ ✓ packages/core/src/__tests__/config.test.ts (5 tests) 19ms
+stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection if focus changes (mismatched window id)
+Refusing injection due to unknown or mismatched window focus (fail closed).
+
+stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector fails closed for unknown focus (id 0 or undefined)
+Refusing injection due to unknown or mismatched window focus (fail closed).
+
+stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection into elevated system32 paths or consent.exe
+Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
+
+ ✓ packages/engine/src/__tests__/cleaner.test.ts (3 tests) 10ms
+ ✓ packages/core/src/__tests__/punctuationModel.test.ts (2 tests) 11ms
+ ✓ packages/core/src/__tests__/conformance.test.ts (1 test) 7ms
+ ✓ packages/core/src/__tests__/pipeline.test.ts (1 test) 7ms
+ ✓ packages/core/src/__tests__/statemachine.test.ts (4 tests) 10ms
+[Worker] Starting worker process, pid: 13588
+[SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8
+[SherpaRecognizer debug] encoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] decoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] joiner exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] tokens exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\tokens.txt
+SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
+[Worker] SherpaRecognizer initialized successfully
+[Worker] Sending ready event
+[Worker] Starting worker process, pid: 17892
+[SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8
+[SherpaRecognizer debug] encoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] decoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] joiner exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] tokens exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\tokens.txt
+SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
+[Worker] SherpaRecognizer initialized successfully
+[Worker] Sending ready event
+stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip
+[Test] onMessage received: { event: 'ready' }
+
+[Worker] Received message: start
+[Worker] Received message: push
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: processed audio frame stubFrameCount: 1
+[Worker] partial event fired: {
+  words: [
+    { text: 'processed', startMs: 0, endMs: 50 },
+    { text: 'audio', startMs: 50, endMs: 100 },
+    { text: 'frame', startMs: 100, endMs: 150 }
+  ],
+  endpoint: false
+}
+[Worker] sending partial event to parent
+stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip
+[Test] onMessage received: {
+  event: 'partial',
+  hypothesis: { words: [ [Object], [Object], [Object] ], endpoint: false }
+}
+
+[Worker] Received message: stop
+[Worker] final event fired: {
+  words: [
+    { text: 'processed', startMs: 0, endMs: 50 },
+    { text: 'audio', startMs: 50, endMs: 100 },
+    { text: 'frame', startMs: 100, endMs: 150 }
+  ],
+  endpoint: true
+}
+[Worker] sending final event to parent
+stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip
+[Test] onMessage received: {
+  event: 'final',
+  hypothesis: { words: [ [Object], [Object], [Object] ], endpoint: true }
+}
+
+stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should throw fatal error in production mode when model files are missing
+[SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models
+[SherpaRecognizer debug] encoder exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] decoder exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] joiner exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] tokens exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\tokens.txt
+
+stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should permit test stub mode in test environment when model files are missing
+[SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models
+[SherpaRecognizer debug] encoder exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] decoder exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] joiner exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] tokens exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\tokens.txt
+
+stderr | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should permit test stub mode in test environment when model files are missing
+SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
+
+stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should reject TALKLOCK_USE_STUBS=true outside test mode
+[SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8
+[SherpaRecognizer debug] encoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] decoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] joiner exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] tokens exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\tokens.txt
+
+ ✓ packages/engine/src/__tests__/supervisor.test.ts (8 tests) 1665ms
+   ✓ EngineSupervisor & ReplayRecognizer > should supervise and restart engine process on crash and confirm replacement worker is ready 1130ms
+stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection into strengthened elevated window targets (mmc.exe, admin powershell)
+Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
+Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
+
+stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealHotkeySource handles startup failure and supports retry
+Failed to register global hotkey (Ctrl+Space): Error: uIOhook hook initialization failed
+
+stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector fails closed when window metadata is missing or invalid
+Refusing injection due to missing or invalid window metadata (fail closed).
+
+stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector throws on clipboard restoration failure
+CRITICAL: Failed to restore original clipboard (clipboard restoration failure observable): Error: Clipboard restoration failure simulated
+    at Object.<anonymous> (C:\Users\raghava\OneDrive\Desktop\talklock\packages\platform\src\__tests__\platform.test.ts:11:15)
+    at Object.mockCall (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/spy/dist/index.js:61:17)
+    at Object.spy [as writeText] (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/tinyspy/dist/index.js:45:80)
+    at RealInjector.insert (C:\Users\raghava\OneDrive\Desktop\talklock\packages\platform\src\injector.ts:108:21)
+    at C:\Users\raghava\OneDrive\Desktop\talklock\packages\platform\src\__tests__\platform.test.ts:209:5
+    at file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:533:5
+    at runTest (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1056:11)
+    at runSuite (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runSuite (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runFiles (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1262:5)
+
+ ✓ packages/platform/src/__tests__/platform.test.ts (14 tests) 16386ms
+   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector 50-run clipboard preservation and restoration test maintaining and verifying state after every call 15788ms
+   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector throws on clipboard restoration failure 332ms
 
  Test Files  12 passed (12)
-      Tests  51 passed (51)
-   Start at  12:43:39
-   Duration  17.67s
+      Tests  54 passed (54)
+   Start at  13:52:13
+   Duration  17.96s (transform 1.48s, setup 0ms, collect 2.68s, tests 18.15s, environment 5ms, prepare 2.86s)
+

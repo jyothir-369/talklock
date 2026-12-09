@@ -289,7 +289,7 @@ app.whenReady().then(() => {
   }
 
   engineSupervisor.start();
-  engineSupervisor.on('message', async (msg) => {
+  engineSupervisor.on('message', async (msg: any) => {
     if (msg.event === 'partial' || msg.event === 'final') {
       mainWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
       debugWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
@@ -324,7 +324,7 @@ app.whenReady().then(() => {
     }
   });
 
-  engineSupervisor.on('crash', (info) => {
+  engineSupervisor.on('crash', (info: any) => {
     console.warn('Engine process crashed, supervisor restarting...', info);
   });
 

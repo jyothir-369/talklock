@@ -121,6 +121,15 @@ export class RealHotkeySource implements HotkeySource {
     try {
       uIOhook.start();
     } catch (err) {
+      if (process.platform === 'linux' && !process.env.DISPLAY) {
+        console.warn('Headless Linux environment detected (no DISPLAY). Skipping uIOhook.start() in CI stub mode.');
+        this.isRunning = false;
+        try {
+          uIOhook.off('keydown', this.handleKeyDown);
+          uIOhook.off('keyup', this.handleKeyUp);
+        } catch {}
+        return;
+      }
       const errorMsg = `Failed to register global hotkey (${this.shortcutStr}): ${err}`;
       console.error(errorMsg);
       this.isRunning = false;

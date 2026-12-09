@@ -43,9 +43,18 @@ export class EngineSupervisor extends EventEmitter {
     if (!this.isRunning) return;
     try {
       this.child = fork(this.workerScript, [], {
-        silent: true,
+        env: {
+          ...process.env,
+          TALKLOCK_USE_STUBS: process.env.VITEST === 'true' ? 'true' : (process.env.TALKLOCK_USE_STUBS || '')
+        },
         stdio: ['inherit', 'inherit', 'inherit', 'ipc']
       });
+
+      if (this.child && this.child.stderr) {
+        this.child.stderr.on('data', (data) => {
+          console.error('[Worker stderr]:', data.toString());
+        });
+      }
 
       if (this.child && this.child.pid) {
         try {

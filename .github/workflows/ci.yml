@@ -26,6 +26,21 @@ jobs:
     - run: npm run build
     - run: npm run typecheck
     - run: npm run check-no-fakes
-    - run: npm test
-    - run: npm run diagnose
+    - name: Run tests
+      run: |
+        if [ "${{ runner.os }}" == "Linux" ]; then
+          sudo apt-get update && sudo apt-get install -y xvfb
+          xvfb-run npm test
+        else
+          npm test
+        fi
+      shell: bash
+    - name: Run diagnose
+      run: |
+        if [ "${{ runner.os }}" == "Linux" ]; then
+          xvfb-run npm run diagnose
+        else
+          npm run diagnose
+        fi
+      shell: bash
 

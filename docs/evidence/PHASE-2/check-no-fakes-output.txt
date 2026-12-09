@@ -1,2 +1,5 @@
-TalkLock Phase 2 Check-No-Fakes Output:
+
+> talklock@1.0.0 check-no-fakes
+> node tools/check-no-fakes.js
+
 check-no-fakes PASSED: No fakes found in production code paths.

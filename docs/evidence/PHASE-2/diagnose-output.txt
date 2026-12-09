@@ -1,3 +1,7 @@
+
+> talklock@1.0.0 diagnose
+> node tools/diagnose.js
+
 TalkLock Diagnose Tool (Phase 2 Offline Real-Speech WAV Integrity & Transcription Test)
 ----------------------------------------------------------------------------------
 Node version: v24.15.0
@@ -6,11 +10,354 @@ State Machine instantiated successfully: true
 Verifying bundled local test WAV integrity offline...
 Computed SHA256: bbe8f9ecbb95beeb04dbe244df192dfe0cc28c82b3b277a2df4160f5b13a722b
 Integrity verification PASSED.
+[SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8
+[SherpaRecognizer debug] encoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] decoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] joiner exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
+[SherpaRecognizer debug] tokens exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\tokens.txt
 Recognizer Implementation (Verified offline test WAV): {"kind":"streaming-zipformer","model":"en-2023-06-26-int8","version":"2.0.0","threads":2}
 Platform Components (Unit-Tested): uiohook-napi (hotkey) & active-win + clipboard (injector)
 
 Reading local real-speech test WAV file via sherpaOnnx.readWave()...
 Verified 16kHz mono PCM format & sample rate: sampleRate=16000, samplesLength=269783
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENG stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENG stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENG stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENG stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOT stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOT stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOT stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: THE LANCE OF AN ENGLISH ARE THERE BANIERE BULWAY LEAN MATEY HIS HOTEL CHIL CHULL THOUGH stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text:  stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MI stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MIRE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MIRE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MIRE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MIRE stubFrameCount: 0
+[SherpaRecognizer] push called, running: true stream: true
+[SherpaRecognizer] computed text: CHANGE HIM GUAGUA MIHAM MIRE stubFrameCount: 0
 Raw transcription output: CHANGE HIM GUAGUA MIHAM MIRE
 Normalized actual: "change him guagua miham mire"
 Expected sample:  "change him guagua miham mire"

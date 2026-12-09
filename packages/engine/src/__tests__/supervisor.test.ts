@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EngineSupervisor } from '../supervisor.js';
 import { ReplayRecognizer } from '../replay.js';
+import { SherpaRecognizer } from '../sherpa.js';
 import * as path from 'path';
+import * as fs from 'fs';
 
 describe('EngineSupervisor & ReplayRecognizer', () => {
   it('should initialize and replay frames deterministically', () => {
@@ -101,19 +103,19 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
     expect(supervisor.getChild()).toBeNull();
   });
 
-  it('should test asserted worker-level frame-processing and flush/stop acknowledgement', async () => {
-    const workerScript = path.resolve(__dirname, 'fixtures/test-worker.js');
-    const supervisor = new EngineSupervisor({ workerScript });
+  it('should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip', async () => {
+    const supervisor = new EngineSupervisor();
     let readyReceived = false;
     let partialReceived = false;
     let finalReceived = false;
 
     const onMessage = (msg: any) => {
+      console.log('[Test] onMessage received:', msg);
       if (msg && msg.event === 'ready') {
         readyReceived = true;
       } else if (msg && msg.event === 'partial') {
         partialReceived = true;
-      } else if (msg && msg.event === 'final' && msg.hypothesis?.words?.[0]?.text === 'flushed') {
+      } else if (msg && msg.event === 'final' && msg.hypothesis?.words?.length > 0) {
         finalReceived = true;
       }
     };
@@ -134,9 +136,11 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
       expect(readyReceived).toBe(true);
       expect(supervisor.getChild()).not.toBeNull();
 
+      supervisor.send({ action: 'start' });
+
       const sentPush = supervisor.send({
         action: 'push',
-        frame: { samples: new Array(160).fill(0.1), sampleRate: 16000, tMs: 0 }
+        frame: { samples: Array.from(new Float32Array(160).fill(0.1)), sampleRate: 16000, tMs: 0 }
       });
       expect(sentPush).toBe(true);
 
@@ -168,6 +172,62 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
       supervisor.off('message', onMessage);
       supervisor.stop();
       await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
+
+  it('should throw fatal error in production mode when model files are missing', () => {
+    const originalVitest = process.env.VITEST;
+    const originalNodeEnv = process.env.NODE_ENV;
+    delete process.env.VITEST;
+    process.env.NODE_ENV = 'production';
+
+    const nonExistentDir = path.join(__dirname, 'nonexistent-models');
+
+    try {
+      expect(() => new SherpaRecognizer(2, nonExistentDir)).toThrow(/Sherpa-onnx model files not found/);
+    } finally {
+      if (originalVitest) process.env.VITEST = originalVitest;
+      if (originalNodeEnv) process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  it('should permit test stub mode in test environment when model files are missing', () => {
+    const originalVitest = process.env.VITEST;
+    process.env.VITEST = 'true';
+
+    const nonExistentDir = path.join(__dirname, 'nonexistent-models');
+
+    try {
+      const recognizer = new SherpaRecognizer(2, nonExistentDir);
+      expect(recognizer).toBeDefined();
+      expect(recognizer.describe()).toHaveProperty('kind', 'streaming-zipformer');
+    } finally {
+      if (originalVitest) {
+        process.env.VITEST = originalVitest;
+      } else {
+        delete process.env.VITEST;
+      }
+    }
+  });
+
+  it('should reject TALKLOCK_USE_STUBS=true outside test mode', () => {
+    const originalVitest = process.env.VITEST;
+    const originalStubs = process.env.TALKLOCK_USE_STUBS;
+    const originalNodeEnv = process.env.NODE_ENV;
+    delete process.env.VITEST;
+    process.env.NODE_ENV = 'production';
+    process.env.TALKLOCK_USE_STUBS = 'true';
+
+    try {
+      expect(() => new SherpaRecognizer()).toThrow(/Forced stub mode is forbidden/);
+    } finally {
+      if (originalVitest) process.env.VITEST = originalVitest;
+      if (originalNodeEnv) process.env.NODE_ENV = originalNodeEnv;
+      if (originalStubs) {
+        process.env.TALKLOCK_USE_STUBS = originalStubs;
+      } else {
+        delete process.env.TALKLOCK_USE_STUBS;
+      }
     }
   });
 });
