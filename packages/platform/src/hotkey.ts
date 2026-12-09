@@ -120,7 +120,7 @@ export class RealHotkeySource implements HotkeySource {
 
     if (process.platform === 'linux') {
       try {
-        if (!process.env.DISPLAY) {
+        if (process.env.CI) {
           return;
         }
         uIOhook.start();
