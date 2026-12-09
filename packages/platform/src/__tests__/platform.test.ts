@@ -1,17 +1,4 @@
 import { describe, it, expect, vi } from 'vitest';
-
-if (process.platform === 'linux') {
-  vi.mock('active-win', () => ({
-    default: {
-      sync: () => ({
-        title: 'Linux Test Window',
-        id: 1234,
-        owner: { name: 'test', path: '/usr/bin/test' }
-      })
-    }
-  }));
-}
-
 import { FakeHotkeySource, FakeInjector, RealHotkeySource, RealInjector, checkShortcutConflict } from '../index.js';
 import { uIOhook, UiohookKey } from '../uiohook.js';
 import { clipboard } from 'electron';
