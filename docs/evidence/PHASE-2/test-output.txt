@@ -2,10 +2,10 @@
  RUN  v2.1.9 C:/Users/raghava/OneDrive/Desktop/talklock
 
  ✓ packages/core/src/__tests__/stability.test.ts (3 tests) 6ms
- ✓ packages/core/src/__tests__/punctuation.test.ts (4 tests) 7ms
+ ✓ packages/core/src/__tests__/punctuation.test.ts (4 tests) 5ms
  ✓ packages/engine/src/__tests__/voicelock.test.ts (3 tests) 7ms
- ✓ packages/core/src/__tests__/matcher.test.ts (6 tests) 9ms
- ✓ packages/core/src/__tests__/config.test.ts (5 tests) 13ms
+ ✓ packages/core/src/__tests__/matcher.test.ts (6 tests) 6ms
+ ✓ packages/core/src/__tests__/config.test.ts (5 tests) 12ms
 stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection if focus changes (mismatched window id)
 Refusing injection due to unknown or mismatched window focus (fail closed).
 
@@ -16,11 +16,11 @@ stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - P
 Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
 
  ✓ packages/core/src/__tests__/punctuationModel.test.ts (2 tests) 7ms
- ✓ packages/engine/src/__tests__/cleaner.test.ts (3 tests) 6ms
- ✓ packages/core/src/__tests__/conformance.test.ts (1 test) 5ms
- ✓ packages/core/src/__tests__/pipeline.test.ts (1 test) 5ms
- ✓ packages/core/src/__tests__/statemachine.test.ts (4 tests) 6ms
-[Worker] Starting worker process, pid: 21696
+ ✓ packages/engine/src/__tests__/cleaner.test.ts (3 tests) 8ms
+ ✓ packages/core/src/__tests__/conformance.test.ts (1 test) 7ms
+ ✓ packages/core/src/__tests__/pipeline.test.ts (1 test) 7ms
+ ✓ packages/core/src/__tests__/statemachine.test.ts (4 tests) 10ms
+[Worker] Starting worker process, pid: 26716
 [SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8
 [SherpaRecognizer debug] encoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
 [SherpaRecognizer debug] decoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
@@ -29,7 +29,7 @@ Refusing to inject into elevated (administrator) window due to Windows UIPI rest
 SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
 [Worker] SherpaRecognizer initialized successfully
 [Worker] Sending ready event
-[Worker] Starting worker process, pid: 14828
+[Worker] Starting worker process, pid: 4288
 [SherpaRecognizer debug] modelDir: C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8
 [SherpaRecognizer debug] encoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
 [SherpaRecognizer debug] decoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
@@ -38,6 +38,9 @@ SherpaRecognizer: Operating in test stub mode (explicit test environment detecte
 SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
 [Worker] SherpaRecognizer initialized successfully
 [Worker] Sending ready event
+stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip
+[Test] onMessage received: { event: 'ready' }
+
 [Worker] Received message: start
 [Worker] Received message: push
 [SherpaRecognizer] push called, running: true stream: true
@@ -52,7 +55,6 @@ SherpaRecognizer: Operating in test stub mode (explicit test environment detecte
 }
 [Worker] sending partial event to parent
 stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip
-[Test] onMessage received: { event: 'ready' }
 [Test] onMessage received: {
   event: 'partial',
   hypothesis: { words: [ [Object], [Object], [Object] ], endpoint: false }
@@ -87,6 +89,7 @@ stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & R
 [SherpaRecognizer debug] decoder exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
 [SherpaRecognizer debug] joiner exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
 [SherpaRecognizer debug] tokens exists: false C:\Users\raghava\OneDrive\Desktop\talklock\packages\engine\src\__tests__\nonexistent-models\tokens.txt
+
 stderr | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & ReplayRecognizer > should permit test stub mode in test environment when model files are missing
 SherpaRecognizer: Operating in test stub mode (explicit test environment detected).
 
@@ -95,11 +98,11 @@ stdout | packages/engine/src/__tests__/supervisor.test.ts > EngineSupervisor & R
 [SherpaRecognizer debug] encoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
 [SherpaRecognizer debug] decoder exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx
 [SherpaRecognizer debug] joiner exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx
-
 [SherpaRecognizer debug] tokens exists: true C:\Users\raghava\OneDrive\Desktop\talklock\models\sherpa-onnx-streaming-zipformer-en-2023-06-26-int8\tokens.txt
 
- ✓ packages/engine/src/__tests__/supervisor.test.ts (8 tests) 1467ms
-   ✓ EngineSupervisor & ReplayRecognizer > should supervise and restart engine process on crash and confirm replacement worker is ready 939ms
+ ✓ packages/engine/src/__tests__/supervisor.test.ts (8 tests) 1659ms
+   ✓ EngineSupervisor & ReplayRecognizer > should supervise and restart engine process on crash and confirm replacement worker is ready 1034ms
+   ✓ EngineSupervisor & ReplayRecognizer > should exercise production worker IPC with a stub recognizer and handle start/push/stop message round-trip 360ms
 stderr | packages/platform/src/__tests__/platform.test.ts > Platform Package - Phase 3 & Phase 2 Hardening > RealInjector refuses injection into strengthened elevated window targets (mmc.exe, admin powershell)
 Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
 Refusing to inject into elevated (administrator) window due to Windows UIPI restrictions.
@@ -123,12 +126,12 @@ CRITICAL: Failed to restore original clipboard (clipboard restoration failure ob
     at runSuite (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1205:15)
     at runFiles (file:///C:/Users/raghava/OneDrive/Desktop/talklock/node_modules/@vitest/runner/dist/index.js:1262:5)
 
- ✓ packages/platform/src/__tests__/platform.test.ts (14 tests) 16547ms
-   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector 50-run clipboard preservation and restoration test maintaining and verifying state after every call 15990ms
-   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector throws on clipboard restoration failure 330ms
+ ✓ packages/platform/src/__tests__/platform.test.ts (17 tests) 16325ms
+   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector 50-run clipboard preservation and restoration test maintaining and verifying state after every call 15846ms
+   ✓ Platform Package - Phase 3 & Phase 2 Hardening > RealInjector throws on clipboard restoration failure 326ms
 
  Test Files  12 passed (12)
-      Tests  54 passed (54)
-   Start at  15:38:20
-   Duration  17.54s (transform 1.05s, setup 0ms, collect 1.96s, tests 18.08s, environment 4ms, prepare 2.27s)
+      Tests  57 passed (57)
+   Start at  15:50:51
+   Duration  17.26s (transform 925ms, setup 0ms, collect 1.85s, tests 18.06s, environment 4ms, prepare 2.08s)
 

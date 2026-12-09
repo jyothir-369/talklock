@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { FakeHotkeySource, FakeInjector, RealHotkeySource, RealInjector, checkShortcutConflict } from '../index.js';
-import { uIOhook, UiohookKey } from '../uiohook.js';
+import { uIOhook, UiohookKey, loadUiohook, isExplicitTestOrCIEnvironment } from '../uiohook.js';
 import { clipboard } from 'electron';
 
 vi.mock('electron', () => ({
@@ -221,5 +221,40 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
       await expect(injector.insert('test restore fail', target)).rejects.toThrow(/Clipboard restoration failed/);
     }
     (global as any).__failRestore = false;
+  });
+
+  it('loadUiohook permits the stub only in explicit test/CI environments', () => {
+    const failingLoader = () => { throw new Error('dlopen failed'); };
+
+    // Explicit test/CI markers permit the stub even when the native load would fail
+    for (const env of [{ VITEST: 'true' }, { NODE_ENV: 'test' }, { CI: 'true' }, { CI: '1' }]) {
+      expect(isExplicitTestOrCIEnvironment(env)).toBe(true);
+      const loaded = loadUiohook(env, failingLoader);
+      expect(loaded.uIOhook).toBeDefined();
+      expect(loaded.UiohookKey.Space).toBeDefined();
+      expect(() => loaded.uIOhook.start()).not.toThrow();
+    }
+
+    // No marker => not a test/CI environment
+    expect(isExplicitTestOrCIEnvironment({})).toBe(false);
+    expect(isExplicitTestOrCIEnvironment({ NODE_ENV: 'production' })).toBe(false);
+    expect(isExplicitTestOrCIEnvironment({ CI: '' })).toBe(false);
+  });
+
+  it('loadUiohook fails clearly in production when the native module cannot load', () => {
+    const failingLoader = () => { throw new Error('dlopen failed'); };
+
+    expect(() => loadUiohook({}, failingLoader)).toThrow(/Fatal: Failed to load native module 'uiohook-napi'/);
+    expect(() => loadUiohook({ NODE_ENV: 'production' }, failingLoader)).toThrow(/Stub substitution is forbidden in production runtime/);
+
+    // A module that loads but has the wrong shape must also fail clearly, never fall back to the stub
+    expect(() => loadUiohook({}, () => ({}))).toThrow(/does not expose uIOhook\/UiohookKey/);
+  });
+
+  it('loadUiohook returns the real module in production when it loads successfully', () => {
+    const fakeReal = { uIOhook: { start: vi.fn(), stop: vi.fn(), on: vi.fn(), off: vi.fn() }, UiohookKey: { Space: 57, Ctrl: 29 } };
+    const loaded = loadUiohook({}, () => fakeReal);
+    expect(loaded.uIOhook).toBe(fakeReal.uIOhook);
+    expect(loaded.UiohookKey).toBe(fakeReal.UiohookKey);
   });
 });
