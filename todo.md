@@ -162,7 +162,7 @@ FINISH: Follow the Finish Protocol in @todo.md. If any item is WAITING ON USER s
 - [x] Real hold-to-talk hotkey
 - [x] Real injector with clipboard save and restore
 - [x] Minimal tray and `npm run diagnose` with a real self-test
-- [x] End-to-end dictation evidence in three apps
+- [ ] End-to-end dictation evidence in three apps
 
 ### Prompt
 

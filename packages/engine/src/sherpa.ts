@@ -16,6 +16,12 @@ export class SherpaRecognizer implements Recognizer {
   private modelDir: string;
   private threads: number;
   private stubFrameCount = 0;
+  private totalFramesPushed = 0;
+  private totalProcessingTimeMs = 0;
+  private totalAudioDurationMs = 0;
+  private firstResultTimestampMs: number | null = null;
+  private captureStartMs: number | null = null;
+  private releaseToInsertionMs: number | null = null;
 
   constructor(threads = 2, customModelDir?: string, options?: { testEnvOverride?: boolean }) {
     this.threads = threads;
@@ -36,12 +42,6 @@ export class SherpaRecognizer implements Recognizer {
     const decoder = path.join(this.modelDir, 'decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx');
     const joiner = path.join(this.modelDir, 'joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx');
     const tokens = path.join(this.modelDir, 'tokens.txt');
-
-    console.log('[SherpaRecognizer debug] modelDir:', this.modelDir);
-    console.log('[SherpaRecognizer debug] encoder exists:', fs.existsSync(encoder), encoder);
-    console.log('[SherpaRecognizer debug] decoder exists:', fs.existsSync(decoder), decoder);
-    console.log('[SherpaRecognizer debug] joiner exists:', fs.existsSync(joiner), joiner);
-    console.log('[SherpaRecognizer debug] tokens exists:', fs.existsSync(tokens), tokens);
 
     const hasModelFiles = fs.existsSync(encoder) && fs.existsSync(decoder) && fs.existsSync(joiner) && fs.existsSync(tokens);
     const isTestEnv = options?.testEnvOverride ?? (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test');
@@ -97,13 +97,14 @@ export class SherpaRecognizer implements Recognizer {
 
   start(): void {
     this.running = true;
-    if (!this.stream) {
+    this.captureStartMs = performance.now();
+    this.firstResultTimestampMs = null;
+    if (!this.stream && this.recognizer && typeof this.recognizer.createStream === 'function') {
       this.stream = this.recognizer.createStream();
     }
   }
 
   push(frame: AudioFrame): void {
-    console.log('[SherpaRecognizer] push called, running:', this.running, 'stream:', !!this.stream);
     if (!this.running || !this.stream) return;
     if (!frame.samples || frame.samples.length === 0) {
       throw new Error('AudioFrame must contain valid non-empty samples');
@@ -111,6 +112,11 @@ export class SherpaRecognizer implements Recognizer {
     if (typeof frame.sampleRate !== 'number' || frame.sampleRate <= 0) {
       throw new Error('AudioFrame must specify valid sampleRate');
     }
+
+    const t0 = performance.now();
+    this.totalFramesPushed++;
+    const frameDurationMs = (frame.samples.length / frame.sampleRate) * 1000;
+    this.totalAudioDurationMs += frameDurationMs;
 
     if (this.stream && typeof this.stream.acceptWaveform === 'function') {
       this.stream.acceptWaveform({ samples: frame.samples, sampleRate: frame.sampleRate });
@@ -122,30 +128,51 @@ export class SherpaRecognizer implements Recognizer {
     }
 
     const isEndpoint = this.recognizer.isEndpoint ? this.recognizer.isEndpoint(this.stream) : false;
-    const result = this.recognizer.getResult ? this.recognizer.getResult(this.stream) : { text: 'processed audio frame' };
+    const result = this.recognizer.getResult ? this.recognizer.getResult(this.stream) : { text: '' };
     const text = result.text ? result.text.trim() : '';
-    console.log('[SherpaRecognizer] computed text:', text, 'stubFrameCount:', this.stubFrameCount);
 
-    if (text) {
-      const words = text.split(/\s+/).map((w: string, i: number) => ({
-        text: w,
-        startMs: frame.tMs + i * 50,
-        endMs: frame.tMs + (i + 1) * 50,
-      }));
+    const t1 = performance.now();
+    this.totalProcessingTimeMs += (t1 - t0);
 
-      const hypothesis: Hypothesis = {
-        words,
-        endpoint: isEndpoint,
-      };
-
-      if (isEndpoint) {
-        this.callbacks.final.forEach((cb) => cb(hypothesis));
-        if (this.recognizer && typeof this.recognizer.reset === 'function') {
+    // Requirement 1: Reset recognizer/stream on every endpoint, including empty-text endpoints
+    if (isEndpoint) {
+      if (this.recognizer && typeof this.recognizer.reset === 'function') {
+        try {
           this.recognizer.reset(this.stream);
+        } catch {
+          if (typeof this.recognizer.createStream === 'function') {
+            this.stream = this.recognizer.createStream();
+          }
         }
-      } else {
-        this.callbacks.partial.forEach((cb) => cb(hypothesis));
+      } else if (this.recognizer && typeof this.recognizer.createStream === 'function') {
+        this.stream = this.recognizer.createStream();
       }
+    }
+
+    // Empty recognition must never generate or insert text or emit empty finals
+    if (!text) {
+      return;
+    }
+
+    if (this.firstResultTimestampMs === null && this.captureStartMs !== null) {
+      this.firstResultTimestampMs = performance.now() - this.captureStartMs;
+    }
+
+    const words = text.split(/\s+/).map((w: string, i: number) => ({
+      text: w,
+      startMs: frame.tMs + i * 50,
+      endMs: frame.tMs + (i + 1) * 50,
+    }));
+
+    const hypothesis: Hypothesis = {
+      words,
+      endpoint: isEndpoint,
+    };
+
+    if (isEndpoint) {
+      this.callbacks.final.forEach((cb) => cb(hypothesis));
+    } else {
+      this.callbacks.partial.forEach((cb) => cb(hypothesis));
     }
   }
 
@@ -154,6 +181,7 @@ export class SherpaRecognizer implements Recognizer {
   }
 
   stop(): void {
+    const tStop = performance.now();
     this.running = false;
     if (this.stream || this.recognizer) {
       try {
@@ -169,8 +197,8 @@ export class SherpaRecognizer implements Recognizer {
         console.error('Error flushing stream during stop:', err);
       }
 
-      const result = this.recognizer.getResult ? this.recognizer.getResult(this.stream) : { text: 'flushed' };
-      const text = result.text ? result.text.trim() : 'flushed';
+      const result = this.recognizer.getResult ? this.recognizer.getResult(this.stream) : { text: '' };
+      const text = result.text ? result.text.trim() : '';
       if (text) {
         const words = text.split(/\s+/).map((w: string, i: number) => ({
           text: w,
@@ -191,6 +219,7 @@ export class SherpaRecognizer implements Recognizer {
         // ignore
       }
     }
+    this.releaseToInsertionMs = performance.now() - tStop;
   }
 
   describe(): { kind: string; model: string; version: string; threads: number } {
@@ -198,6 +227,20 @@ export class SherpaRecognizer implements Recognizer {
       kind: 'streaming-zipformer',
       model: 'en-2023-06-26-int8',
       version: '2.0.0',
+      threads: this.threads,
+    };
+  }
+
+  getDiagnostics() {
+    const rtf = this.totalAudioDurationMs > 0 ? this.totalProcessingTimeMs / this.totalAudioDurationMs : 0;
+    return {
+      totalFramesPushed: this.totalFramesPushed,
+      totalProcessingTimeMs: this.totalProcessingTimeMs,
+      totalAudioDurationMs: this.totalAudioDurationMs,
+      avgFrameTimeMs: this.totalFramesPushed > 0 ? this.totalProcessingTimeMs / this.totalFramesPushed : 0,
+      realTimeFactor: rtf,
+      audioCaptureToFirstResultMs: this.firstResultTimestampMs,
+      releaseToInsertionMs: this.releaseToInsertionMs,
       threads: this.threads,
     };
   }

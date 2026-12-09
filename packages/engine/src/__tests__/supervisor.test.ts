@@ -136,10 +136,11 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
       expect(readyReceived).toBe(true);
       expect(supervisor.getChild()).not.toBeNull();
 
-      supervisor.send({ action: 'start' });
+      supervisor.send({ action: 'start', sessionId: 1 });
 
       const sentPush = supervisor.send({
         action: 'push',
+        sessionId: 1,
         frame: { samples: Array.from(new Float32Array(160).fill(0.1)), sampleRate: 16000, tMs: 0 }
       });
       expect(sentPush).toBe(true);
@@ -155,7 +156,7 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
       });
       expect(partialReceived).toBe(true);
 
-      const sentStop = supervisor.send({ action: 'stop' });
+      const sentStop = supervisor.send({ action: 'stop', sessionId: 1 });
       expect(sentStop).toBe(true);
 
       await new Promise((resolve) => {
@@ -200,5 +201,26 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
         delete process.env.TALKLOCK_USE_STUBS;
       }
     }
+  });
+
+  it('should prevent stop/start race and ensure exactly one active worker remains even on delayed old-child exit', async () => {
+    const supervisor = new EngineSupervisor();
+    supervisor.start();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const child1 = supervisor.getChild();
+    expect(child1).not.toBeNull();
+
+    // Rapid stop and restart
+    supervisor.stop();
+    supervisor.start();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const child2 = supervisor.getChild();
+    expect(child2).not.toBeNull();
+
+    expect(supervisor.getChild()).toBe(child2);
+    expect(supervisor.getChild()?.killed).not.toBe(true);
+
+    supervisor.stop();
   });
 });

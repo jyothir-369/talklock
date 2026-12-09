@@ -15,6 +15,7 @@ export class EngineSupervisor extends EventEmitter {
   private maxRestarts: number;
   private workerScript: string;
   private isRunning = false;
+  private spawnGeneration = 0;
 
   constructor(options: EngineSupervisorOptions = {}) {
     super();
@@ -36,33 +37,36 @@ export class EngineSupervisor extends EventEmitter {
   public start(): void {
     if (this.isRunning) return;
     this.isRunning = true;
+    this.spawnGeneration++;
     this.spawnChild();
   }
 
   private spawnChild(): void {
     if (!this.isRunning) return;
+    const currentGen = this.spawnGeneration;
     try {
-      this.child = fork(this.workerScript, [], {
+      const spawned = fork(this.workerScript, [], {
         env: {
           ...process.env,
           TALKLOCK_USE_STUBS: process.env.VITEST === 'true' ? 'true' : (process.env.TALKLOCK_USE_STUBS || '')
         },
         stdio: ['inherit', 'inherit', 'inherit', 'ipc']
       });
+      this.child = spawned;
 
-      if (this.child && this.child.stderr) {
-        this.child.stderr.on('data', (data) => {
+      if (spawned && spawned.stderr) {
+        spawned.stderr.on('data', (data) => {
           console.error('[Worker stderr]:', data.toString());
         });
       }
 
-      if (this.child && this.child.pid) {
+      if (spawned && spawned.pid) {
         try {
-          os.setPriority(this.child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+          os.setPriority(spawned.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
         } catch (err) {
           try {
             if (process.platform === 'win32') {
-              execSync(`wmic process where ProcessId=${this.child.pid} CALL setpriority "Below Normal"`, { stdio: 'ignore' });
+              execSync(`wmic process where ProcessId=${spawned.pid} CALL setpriority "Below Normal"`, { stdio: 'ignore' });
             }
           } catch (e) {
             console.warn('Could not set below-normal priority for engine worker process:', e);
@@ -70,16 +74,25 @@ export class EngineSupervisor extends EventEmitter {
         }
       }
 
-      this.child.on('message', (msg: any) => {
+      spawned.on('message', (msg: any) => {
+        if (currentGen !== this.spawnGeneration || !this.isRunning) return;
         this.emit('message', msg);
       });
 
-      this.child.on('exit', (code, signal) => {
+      spawned.on('exit', (code, signal) => {
+        if (currentGen !== this.spawnGeneration || !this.isRunning) {
+          return; // ignore exit from old or stopped generation (prevents duplicate worker spawn)
+        }
+        this.child = null;
         this.emit('crash', { code, signal });
         if (this.isRunning && this.restarts < this.maxRestarts) {
           this.restarts++;
           this.emit('restart', this.restarts);
-          setTimeout(() => this.spawnChild(), 500);
+          setTimeout(() => {
+            if (currentGen === this.spawnGeneration && this.isRunning) {
+              this.spawnChild();
+            }
+          }, 500);
         } else if (this.restarts >= this.maxRestarts) {
           this.emit('max-restarts-exceeded');
         }
@@ -92,7 +105,7 @@ export class EngineSupervisor extends EventEmitter {
   }
 
   public send(message: any): boolean {
-    if (this.child && this.child.connected) {
+    if (this.child && this.child.connected && this.isRunning) {
       return this.child.send(message);
     }
     return false;
@@ -100,8 +113,11 @@ export class EngineSupervisor extends EventEmitter {
 
   public stop(): void {
     this.isRunning = false;
+    this.spawnGeneration++; // invalidate any pending restart timers or old exit handlers
     if (this.child) {
-      this.child.kill();
+      try {
+        this.child.kill();
+      } catch {}
       this.child = null;
     }
   }

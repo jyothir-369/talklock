@@ -19,34 +19,34 @@ contextBridge.exposeInMainWorld('talklockAPI', {
   onEngineHypothesis: (callback: (hypothesis: any) => void) => {
     ipcRenderer.on('engine-hypothesis', (_, hypothesis) => callback(hypothesis));
   },
-  onStartCapture: (callback: () => void) => {
-    ipcRenderer.on('start-capture', () => callback());
+  onStartCapture: (callback: (sessionId: number) => void) => {
+    ipcRenderer.on('start-capture', (_, sessionId) => callback(sessionId));
   },
-  onStopCapture: (callback: () => void) => {
-    ipcRenderer.on('stop-capture', () => callback());
+  onStopCapture: (callback: (sessionId: number) => void) => {
+    ipcRenderer.on('stop-capture', (_, sessionId) => callback(sessionId));
   },
   sendAudioRendererReady: () => {
     ipcRenderer.send('audio-renderer-ready');
   },
-  sendAudioFrame: (frame: any) => {
+  sendAudioFrame: (frame: { sessionId: number; samples: number[]; sampleRate: number; tMs: number }) => {
     ipcRenderer.send('audio-frame', frame);
   },
-  sendMicrophoneReady: () => {
-    ipcRenderer.send('microphone-ready');
+  sendMicrophoneReady: (data: { sessionId: number }) => {
+    ipcRenderer.send('microphone-ready', data);
   },
-  sendMicrophoneStopped: () => {
-    ipcRenderer.send('microphone-stopped');
+  sendMicrophoneStopped: (data: { sessionId: number; flushSuccess: boolean }) => {
+    ipcRenderer.send('microphone-stopped', data);
   },
-  sendMicrophoneError: (msg: string) => {
-    ipcRenderer.send('microphone-error', msg);
+  sendMicrophoneError: (data: { sessionId: number; error: string }) => {
+    ipcRenderer.send('microphone-error', data);
   },
-  onMicrophoneReady: (callback: () => void) => {
-    ipcRenderer.on('microphone-ready', () => callback());
+  onMicrophoneReady: (callback: (sessionId: number) => void) => {
+    ipcRenderer.on('microphone-ready', (_, data) => callback(data?.sessionId ?? data));
   },
-  onMicrophoneStopped: (callback: () => void) => {
-    ipcRenderer.on('microphone-stopped', () => callback());
+  onMicrophoneStopped: (callback: (sessionId: number) => void) => {
+    ipcRenderer.on('microphone-stopped', (_, data) => callback(data?.sessionId ?? data));
   },
   onMicrophoneError: (callback: (msg: string) => void) => {
-    ipcRenderer.on('microphone-error', (_, msg) => callback(msg));
+    ipcRenderer.on('microphone-error', (_, data) => callback(typeof data === 'string' ? data : data?.error));
   },
 });

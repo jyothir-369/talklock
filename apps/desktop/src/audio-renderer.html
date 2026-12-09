@@ -9,6 +9,22 @@
     let mediaStream = null;
     let audioCtx = null;
     let node = null;
+    let captureToken = 0;
+    let activeSessionId = null;
+
+    function cleanupMicrophone() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+      }
+      if (audioCtx) {
+        try {
+          audioCtx.close();
+        } catch {}
+        audioCtx = null;
+      }
+      node = null;
+    }
 
     // Signal audio-renderer readiness to main process
     try {
@@ -17,66 +33,122 @@
       console.error('Failed to send audio-renderer-ready:', err);
     }
 
-    window.talklockAPI.onStartCapture(async () => {
+    window.talklockAPI.onStartCapture((sessionId) => {
+      const token = ++captureToken;
+      activeSessionId = sessionId;
       if (mediaStream) return;
       try {
-        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        audioCtx = new AudioContext({ sampleRate: 16000 });
-        const source = audioCtx.createMediaStreamSource(mediaStream);
-        await audioCtx.audioWorklet.addModule('audio-worklet-processor.js');
-        node = new AudioWorkletNode(audioCtx, 'pcm-processor');
-        node.port.onmessage = (event) => {
-          if (event.data && event.data.type === 'flushed') {
+        navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((stream) => {
+          if (token !== captureToken) {
+            stream.getTracks().forEach(t => t.stop());
             return;
           }
-          const pcmData = event.data;
-          window.talklockAPI.sendAudioFrame({
-            samples: Array.from(pcmData),
-            sampleRate: 16000,
-            tMs: performance.now()
+          mediaStream = stream;
+
+          const ctx = new AudioContext({ sampleRate: 16000 });
+          if (token !== captureToken) {
+            cleanupMicrophone();
+            return;
+          }
+          audioCtx = ctx;
+
+          const source = audioCtx.createMediaStreamSource(mediaStream);
+          if (token !== captureToken) {
+            cleanupMicrophone();
+            return;
+          }
+
+          audioCtx.audioWorklet.addModule('audio-worklet-processor.js').then(() => {
+            if (token !== captureToken) {
+              cleanupMicrophone();
+              return;
+            }
+
+            const workletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
+            if (token !== captureToken) {
+              cleanupMicrophone();
+              return;
+            }
+            node = workletNode;
+
+            node.port.onmessage = (event) => {
+              if (!event.data) return;
+              if (event.data.type === 'flushed') {
+                return;
+              }
+              if (event.data.type === 'audio-frame' && event.data.samples) {
+                window.talklockAPI.sendAudioFrame({
+                  sessionId: activeSessionId,
+                  samples: event.data.samples,
+                  sampleRate: 16000,
+                  tMs: performance.now()
+                });
+              }
+            };
+
+            source.connect(node);
+            node.connect(audioCtx.destination);
+
+            if (token !== captureToken) {
+              cleanupMicrophone();
+              return;
+            }
+
+            window.talklockAPI.sendMicrophoneReady({ sessionId: activeSessionId });
+          }).catch(err => {
+            if (token !== captureToken) return;
+            console.error('Worklet load error:', err);
+            cleanupMicrophone();
+            window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err) });
           });
-        };
-        source.connect(node);
-        node.connect(audioCtx.destination);
-        window.talklockAPI.sendMicrophoneReady();
+        }).catch(err => {
+          if (token !== captureToken) return;
+          console.error('Microphone access error:', err);
+          cleanupMicrophone();
+          window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err) });
+        });
       } catch (err) {
+        if (token !== captureToken) return;
         console.error('Microphone access error:', err);
-        const errMsg = err && err.message ? err.message : String(err);
-        window.talklockAPI.sendMicrophoneError(errMsg);
+        cleanupMicrophone();
+        window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err) });
       }
     });
 
-    window.talklockAPI.onStopCapture(async () => {
-      // Frame draining: flush worklet buffers and wait for confirmed acknowledgment (no timeout)
+    window.talklockAPI.onStopCapture(async (sessionId) => {
+      if (sessionId === undefined || sessionId === null || activeSessionId === null || sessionId !== activeSessionId) {
+        console.warn('Rejecting missing, null, or mismatched stop session ID:', sessionId, 'active:', activeSessionId);
+        return;
+      }
+      captureToken++; // Invalidate pending startup / getUserMedia / addModule
+      const sid = sessionId;
+      let flushSuccess = false;
       if (node && node.port) {
         try {
-          await new Promise((resolve) => {
-            const originalOnMessage = node.port.onmessage;
-            node.port.onmessage = (event) => {
-              if (event.data && event.data.type === 'flushed') {
-                node.port.onmessage = originalOnMessage;
-                resolve();
-              } else if (originalOnMessage) {
-                originalOnMessage(event);
-              }
-            };
-            node.port.postMessage({ command: 'flush' });
-          });
-        } catch {}
+          await Promise.race([
+            new Promise((resolve) => {
+              const originalOnMessage = node.port.onmessage;
+              node.port.onmessage = (event) => {
+                if (event.data && event.data.type === 'flushed') {
+                  node.port.onmessage = originalOnMessage;
+                  flushSuccess = true;
+                  resolve();
+                } else if (originalOnMessage) {
+                  originalOnMessage(event);
+                }
+              };
+              node.port.postMessage({ command: 'flush' });
+            }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Worklet flush timeout')), 600))
+          ]);
+        } catch (err) {
+          console.error('Worklet flush timed out or failed during stop:', err);
+          flushSuccess = false;
+        }
       }
 
-      if (mediaStream) {
-        mediaStream.getTracks().forEach(track => track.stop());
-        mediaStream = null;
-      }
-      if (audioCtx) {
-        try {
-          await audioCtx.close();
-        } catch {}
-        audioCtx = null;
-      }
-      node = null;
-      window.talklockAPI.sendMicrophoneStopped();
+      cleanupMicrophone();
+      window.talklockAPI.sendMicrophoneStopped({ sessionId: sid, flushSuccess });
     });
   </script>
 </body>
