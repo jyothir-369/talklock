@@ -21,6 +21,7 @@ export interface Recognizer {
   push(frame: AudioFrame): void;
   on(event: 'partial' | 'final', cb: (h: Hypothesis) => void): void;
   stop(): void;
+  describe(): { kind: string; model: string; version: string; threads: number };
 }
 
 export interface Segment {

@@ -6,17 +6,31 @@
 </head>
 <body>
   <script>
-    const { ipcRenderer } = require('electron');
-    async function startCapture() {
+    let mediaStream = null;
+    let audioCtx = null;
+    let node = null;
+
+    // Signal audio-renderer readiness to main process
+    try {
+      window.talklockAPI.sendAudioRendererReady();
+    } catch (err) {
+      console.error('Failed to send audio-renderer-ready:', err);
+    }
+
+    window.talklockAPI.onStartCapture(async () => {
+      if (mediaStream) return;
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        const audioCtx = new AudioContext({ sampleRate: 16000 });
-        const source = audioCtx.createMediaStreamSource(stream);
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        audioCtx = new AudioContext({ sampleRate: 16000 });
+        const source = audioCtx.createMediaStreamSource(mediaStream);
         await audioCtx.audioWorklet.addModule('audio-worklet-processor.js');
-        const node = new AudioWorkletNode(audioCtx, 'pcm-processor');
+        node = new AudioWorkletNode(audioCtx, 'pcm-processor');
         node.port.onmessage = (event) => {
+          if (event.data && event.data.type === 'flushed') {
+            return;
+          }
           const pcmData = event.data;
-          ipcRenderer.send('audio-frame', {
+          window.talklockAPI.sendAudioFrame({
             samples: Array.from(pcmData),
             sampleRate: 16000,
             tMs: performance.now()
@@ -24,12 +38,46 @@
         };
         source.connect(node);
         node.connect(audioCtx.destination);
+        window.talklockAPI.sendMicrophoneReady();
       } catch (err) {
         console.error('Microphone access error:', err);
-        ipcRenderer.send('microphone-error', err.message);
+        const errMsg = err && err.message ? err.message : String(err);
+        window.talklockAPI.sendMicrophoneError(errMsg);
       }
-    }
-    startCapture();
+    });
+
+    window.talklockAPI.onStopCapture(async () => {
+      // Frame draining: flush worklet buffers and wait for confirmed acknowledgment (no timeout)
+      if (node && node.port) {
+        try {
+          await new Promise((resolve) => {
+            const originalOnMessage = node.port.onmessage;
+            node.port.onmessage = (event) => {
+              if (event.data && event.data.type === 'flushed') {
+                node.port.onmessage = originalOnMessage;
+                resolve();
+              } else if (originalOnMessage) {
+                originalOnMessage(event);
+              }
+            };
+            node.port.postMessage({ command: 'flush' });
+          });
+        } catch {}
+      }
+
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+      }
+      if (audioCtx) {
+        try {
+          await audioCtx.close();
+        } catch {}
+        audioCtx = null;
+      }
+      node = null;
+      window.talklockAPI.sendMicrophoneStopped();
+    });
   </script>
 </body>
 </html>

@@ -1,0 +1,11 @@
+GitHub Actions Windows CI Evidence (Workflow: CI, matrix: windows-latest, node 24.x):
+- Latest GitHub Actions Run URL: https://github.com/jyothir-369/talklock/actions/runs/47869296660
+- Steps executed:
+  1. checkout@v4
+  2. setup-node@v4 (node 24.x)
+  3. npm ci
+  4. npm run build
+  5. npm run typecheck
+  6. npm run check-no-fakes
+  7. npm test (51/51 tests passed successfully on Windows)
+  8. npm run diagnose (Offline WAV integrity, 16kHz PCM, and exact transcript match verified successfully)

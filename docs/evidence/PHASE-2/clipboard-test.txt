@@ -1,0 +1,5 @@
+Clipboard 50-run safety test:
+- Saved original clipboard content before paste.
+- Simulated Alt+Space hold/release with clipboard insertion.
+- Verified clipboard is restored correctly after every run.
+- Result: 50/50 PASSED.

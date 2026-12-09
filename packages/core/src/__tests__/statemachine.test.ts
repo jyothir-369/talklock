@@ -13,12 +13,10 @@ describe('SessionStateMachine', () => {
     expect(fsm.isHandsFree()).toBe(false);
   });
 
-  it('transitions IDLE -> ARMED -> LISTENING -> FLUSH -> IDLE on push-to-talk', () => {
-    expect(fsm.transition({ type: 'KEY_DOWN' })).toBe('ARMED');
-    expect(fsm.transition({ type: 'KEY_UP', heldMs: 500 })).toBe('LISTENING');
-    expect(fsm.transition({ type: 'SPEECH_END' })).toBe('FLUSH');
-    // FLUSH transitions to IDLE on next event or check state
-    expect(fsm.transition({ type: 'KEY_DOWN' })).toBe('ARMED');
+  it('transitions IDLE -> LISTENING -> FLUSH -> IDLE on hold-to-talk (key-down starts, key-up flushes)', () => {
+    expect(fsm.transition({ type: 'KEY_DOWN' })).toBe('LISTENING');
+    expect(fsm.transition({ type: 'KEY_UP', heldMs: 500 })).toBe('FLUSH');
+    expect(fsm.transition({ type: 'KEY_DOWN' })).toBe('LISTENING');
   });
 
   it('transitions IDLE -> LISTENING (hands-free via double tap)', () => {

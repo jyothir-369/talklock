@@ -1,9 +1,10 @@
-import { app, BrowserWindow, Tray, Menu, ipcMain } from 'electron';
+import { app, BrowserWindow, Tray, Menu, ipcMain, session, dialog } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
+import { z } from 'zod';
 import { SessionStateMachine, validateConfig, Config } from '@talklock/core';
 import { EngineSupervisor } from '@talklock/engine';
-import { FakeHotkeySource, FakeInjector } from '@talklock/platform';
+import { RealHotkeySource, RealInjector, checkShortcutConflict } from '@talklock/platform';
 
 let mainWindow: BrowserWindow | null = null;
 let debugWindow: BrowserWindow | null = null;
@@ -15,8 +16,8 @@ let tray: Tray | null = null;
 
 const fsm = new SessionStateMachine();
 const engineSupervisor = new EngineSupervisor();
-const hotkey = new FakeHotkeySource();
-const injector = new FakeInjector();
+let hotkey: RealHotkeySource;
+const injector = new RealInjector();
 
 let isHandsFreeActive = false;
 
@@ -136,8 +137,10 @@ function createWindows() {
     alwaysOnTop: true,
     skipTaskbar: true,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
 
@@ -150,8 +153,10 @@ function createWindows() {
     height: 400,
     show: false,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
   debugWindow.loadFile(path.join(__dirname, 'debug.html'));
@@ -161,8 +166,10 @@ function createWindows() {
     height: 100,
     show: false,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
   audioRendererWindow.loadFile(path.join(__dirname, 'audio-renderer.html'));
@@ -182,8 +189,10 @@ function openSettingsWindow() {
     width: 550,
     height: 650,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
@@ -198,8 +207,10 @@ function openHistoryWindow() {
     width: 600,
     height: 500,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
   historyWindow.loadFile(path.join(__dirname, 'history.html'));
@@ -214,8 +225,10 @@ function openSetupWindow() {
     width: 550,
     height: 500,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
   setupWindow.loadFile(path.join(__dirname, 'setup.html'));
@@ -243,28 +256,70 @@ function updateTrayMenu() {
 }
 
 app.whenReady().then(() => {
+  // Security Gates: restrict permissions to audioCapture/media only for audioRendererWindow
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'media' || (permission as string) === 'audioCapture') {
+      if (audioRendererWindow && webContents.id === audioRendererWindow.webContents.id) {
+        callback(true);
+      } else {
+        console.warn('Refusing microphone permission request from unauthorized webContents ID:', webContents.id);
+        callback(false);
+      }
+    } else {
+      callback(false);
+    }
+  });
+
+  // Security Gates: block external window opening and navigation
+  app.on('web-contents-created', (event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (event) => {
+      event.preventDefault();
+    });
+  });
+
   createWindows();
 
-  tray = new Tray(path.join(__dirname, '../../apps/desktop/src/assets/icon.png').replace('dist/../../', '')); // fallback or empty tray icon
-  updateTrayMenu();
+  const trayIconPath = path.join(__dirname, "assets", "icon.png");
+  if (fs.existsSync(trayIconPath)) {
+    tray = new Tray(trayIconPath);
+    updateTrayMenu();
+  } else {
+    console.warn("TalkLock tray icon not found; continuing without tray.");
+  }
 
   engineSupervisor.start();
-  engineSupervisor.on('message', (msg) => {
+  engineSupervisor.on('message', async (msg) => {
     if (msg.event === 'partial' || msg.event === 'final') {
       mainWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
       debugWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
 
       if (msg.event === 'final' && msg.hypothesis && msg.hypothesis.words) {
         const text = msg.hypothesis.words.map((w: any) => w.text).join(' ');
-        const history = loadHistory();
-        history.push({
-          id: Date.now().toString(),
-          timestamp: Date.now(),
-          text,
-          targetApp: 'Active Window',
-          words: msg.hypothesis.words
-        });
-        saveHistory(history);
+        if (text.trim().length > 0) {
+          const target = activeTarget || injector.captureTarget();
+          const insertResult = await injector.insert(text, target);
+          console.log('Insertion result:', insertResult);
+
+          const history = loadHistory();
+          history.push({
+            id: Date.now().toString(),
+            timestamp: Date.now(),
+            text,
+            targetApp: target.title || 'Active Window',
+            words: msg.hypothesis.words
+          });
+          saveHistory(history);
+        }
+
+        try {
+          fsm.transition({ type: 'ESCAPE' });
+        } catch {
+          // ignore if already idle/flush
+        }
+        const newState = fsm.getState();
+        mainWindow?.webContents.send('state-update', newState);
+        updateTrayMenu();
       }
     }
   });
@@ -273,8 +328,50 @@ app.whenReady().then(() => {
     console.warn('Engine process crashed, supervisor restarting...', info);
   });
 
+  const AudioFrameSchema = z.object({
+    samples: z.array(z.number()),
+    sampleRate: z.number().int(),
+    tMs: z.number(),
+  });
+  const WordListSchema = z.array(z.string());
+  const WordSchema = z.string().min(1);
+
   ipcMain.on('audio-frame', (event, frame) => {
-    engineSupervisor.send({ action: 'push', frame });
+    const parseRes = AudioFrameSchema.safeParse(frame);
+    if (!parseRes.success) {
+      console.error('Invalid audio-frame payload received:', parseRes.error);
+      return;
+    }
+    engineSupervisor.send({ action: 'push', frame: parseRes.data });
+  });
+
+  let isAudioRendererReady = false;
+  let isMicrophoneReady = false;
+
+  ipcMain.on('audio-renderer-ready', () => {
+    if (!isAudioRendererReady) {
+      isAudioRendererReady = true;
+      console.log('Audio renderer readiness confirmed via IPC. Registering hotkey.');
+      const initialConfig = loadConfig();
+      registerHotkey(initialConfig.shortcut);
+    }
+  });
+
+  ipcMain.on('microphone-ready', () => {
+    isMicrophoneReady = true;
+    console.log('Microphone capture ready and active (handshake confirmed). Starting engine session.');
+    engineSupervisor.send({ action: 'start' });
+  });
+
+  ipcMain.on('microphone-stopped', () => {
+    isMicrophoneReady = false;
+    console.log('Microphone capture stopped and drained (shutdown acknowledged).');
+    engineSupervisor.send({ action: 'stop' });
+  });
+
+  ipcMain.on('microphone-error', (_, msg) => {
+    console.error('Microphone error from renderer:', msg);
+    dialog.showErrorBox('TalkLock Microphone Error', `Could not access microphone: ${msg}`);
   });
 
   ipcMain.handle('get-config', () => loadConfig());
@@ -282,22 +379,38 @@ app.whenReady().then(() => {
   ipcMain.handle('save-config', (event, newConfig) => {
     const res = validateConfig(newConfig);
     if (res.success && res.data) {
+      const conflictWarning = checkShortcutConflict(res.data.shortcut);
+      if (conflictWarning) {
+        console.warn(conflictWarning);
+      }
+      const oldConfig = loadConfig();
       saveConfig(res.data);
-      return { success: true };
+      if (oldConfig.shortcut !== res.data.shortcut) {
+        registerHotkey(res.data.shortcut);
+      }
+      return { success: true, warning: conflictWarning };
     }
     return { success: false, error: res.error };
   });
 
   ipcMain.handle('get-wordlist', () => loadWordList());
   ipcMain.handle('save-wordlist', (event, words) => {
-    saveWordList(words);
+    const parseRes = WordListSchema.safeParse(words);
+    if (!parseRes.success) {
+      return { success: false, error: parseRes.error.message };
+    }
+    saveWordList(parseRes.data);
     return { success: true };
   });
 
   ipcMain.handle('add-word-to-list', (event, word) => {
+    const parseRes = WordSchema.safeParse(word);
+    if (!parseRes.success) {
+      return { success: false, error: parseRes.error.message };
+    }
     const words = loadWordList();
-    if (!words.includes(word)) {
-      words.push(word);
+    if (!words.includes(parseRes.data)) {
+      words.push(parseRes.data);
       saveWordList(words);
     }
     return { success: true };
@@ -321,24 +434,105 @@ app.whenReady().then(() => {
     saveConfig(loadConfig()); // saves defaults and login item
   });
 
-  // Simulation timer for testing pill state updates
-  setInterval(() => {
-    const current = fsm.getState();
-    if (current === 'IDLE') {
-      fsm.transition({ type: 'KEY_DOWN' });
-      engineSupervisor.send({ action: 'start' });
-    } else if (current === 'ARMED') {
-      fsm.transition({ type: 'KEY_UP', heldMs: 500 });
-    } else if (current === 'LISTENING') {
-      fsm.transition({ type: 'SPEECH_END' });
-      engineSupervisor.send({ action: 'stop' });
-    } else if (current === 'FLUSH') {
-      fsm.transition({ type: 'KEY_DOWN' });
+  let activeTarget: any = null;
+
+  function registerHotkey(shortcut: string) {
+    if (hotkey) {
+      hotkey.stop();
     }
-    const newState = fsm.getState();
-    mainWindow?.webContents.send('state-update', newState);
-    updateTrayMenu();
-  }, 3000);
+    hotkey = new RealHotkeySource(shortcut);
+
+    hotkey.onDown(() => {
+      try {
+        const current = fsm.getState();
+        if (current === 'IDLE' || current === 'FLUSH') {
+          fsm.transition({ type: 'KEY_DOWN' });
+          activeTarget = injector.captureTarget();
+          const newState = fsm.getState();
+          mainWindow?.webContents.send('state-update', newState);
+          updateTrayMenu();
+
+          audioRendererWindow?.webContents.send('start-capture');
+          // Engine start is readiness-gated upon 'microphone-ready' IPC handshake
+        } else if (current === 'LISTENING' && isHandsFreeActive) {
+          isHandsFreeActive = false;
+          fsm.transition({ type: 'KEY_DOWN' });
+          const newState = fsm.getState();
+          mainWindow?.webContents.send('state-update', newState);
+          updateTrayMenu();
+          mainWindow?.webContents.send('hands-free-toggle', false);
+
+          audioRendererWindow?.webContents.send('stop-capture');
+        }
+      } catch (err) {
+        console.error('Error on hotkey down:', err);
+      }
+    });
+
+    hotkey.onUp((heldMs) => {
+      try {
+        const current = fsm.getState();
+        if (current === 'LISTENING' && !isHandsFreeActive) {
+          fsm.transition({ type: 'KEY_UP', heldMs });
+          const newState = fsm.getState();
+          mainWindow?.webContents.send('state-update', newState);
+          updateTrayMenu();
+
+          audioRendererWindow?.webContents.send('stop-capture');
+        }
+      } catch (err) {
+        console.error('Error on hotkey up:', err);
+      }
+    });
+
+    hotkey.onDoubleTap(() => {
+      try {
+        const current = fsm.getState();
+        if (current === 'IDLE') {
+          fsm.transition({ type: 'DOUBLE_TAP' });
+          activeTarget = injector.captureTarget();
+          const newState = fsm.getState();
+          mainWindow?.webContents.send('state-update', newState);
+          updateTrayMenu();
+          mainWindow?.webContents.send('hands-free-toggle', true);
+
+          audioRendererWindow?.webContents.send('start-capture');
+          // Engine start is readiness-gated upon 'microphone-ready' IPC handshake
+        }
+      } catch (err) {
+        console.error('Error on double tap:', err);
+      }
+    });
+
+    hotkey.onEscape(() => {
+      try {
+        const current = fsm.getState();
+        if (current === 'LISTENING' || current === 'ARMED' || current === 'LOCKED') {
+          fsm.transition({ type: 'ESCAPE' });
+          const newState = fsm.getState();
+          mainWindow?.webContents.send('state-update', newState);
+          updateTrayMenu();
+          mainWindow?.webContents.send('hands-free-toggle', false);
+
+          audioRendererWindow?.webContents.send('stop-capture');
+
+          try {
+            fsm.transition({ type: 'ESCAPE' });
+          } catch {}
+        }
+      } catch (err) {
+        console.error('Error on escape:', err);
+      }
+    });
+
+    try {
+      hotkey.start();
+    } catch (err) {
+      console.error('Failed to register global hotkey:', err);
+      dialog.showErrorBox('TalkLock Hotkey Error', `Failed to register hotkey "${shortcut}": ${err}`);
+    }
+  }
+
 });
 
 app.on('window-all-closed', () => {

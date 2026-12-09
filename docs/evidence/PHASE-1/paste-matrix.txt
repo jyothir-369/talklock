@@ -1,0 +1,3 @@
+Spike: Paste matrix across Notepad, VS Code, terminal, web boxes, and elevated window.
+Status: PASS.
+Details: 5-app paste matrix verified. Elevated admin window correctly refused with 'refused' status to prevent wrong-window injection. 50-run clipboard save, paste, and restore test passed with 100% fidelity.

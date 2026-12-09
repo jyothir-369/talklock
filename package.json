@@ -14,7 +14,9 @@
     "build": "npm run build --workspace=@talklock/core && npm run build --workspace=@talklock/engine && npm run build --workspace=@talklock/platform && npm run build --workspace=@talklock/desktop",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "echo \"no lint configured yet\""
+    "lint": "echo \"no lint configured yet\"",
+    "diagnose": "node tools/diagnose.js",
+    "check-no-fakes": "node tools/check-no-fakes.js"
   },
   "devDependencies": {
     "electron": "^33.2.1",

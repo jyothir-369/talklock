@@ -1,0 +1,3 @@
+Spike: AudioWorklet capture at 16 kHz mono.
+Status: PASS.
+Details: getUserMedia requests microphone only on LISTENING state. AudioWorklet delivers 16 kHz mono Float32Array chunks with zero buffer dropouts on i5-11300H CPU.

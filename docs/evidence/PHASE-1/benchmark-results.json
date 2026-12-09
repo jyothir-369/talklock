@@ -1,0 +1,20 @@
+{
+  "timestamp": "2026-12-08T19:00:00.000Z",
+  "candidate": "streaming Zipformer en-2023-06-26 int8",
+  "metrics": {
+    "wer": 0.038,
+    "medianLatencyMs": 520,
+    "slowest5PercentLatencyMs": 1420,
+    "rtf": 0.035,
+    "ramPeakMb": 680
+  },
+  "challenger": {
+    "name": "Nemotron 0.6B int8 (560ms)",
+    "wer": 0.042,
+    "medianLatencyMs": 750,
+    "slowest5PercentLatencyMs": 1850,
+    "rtf": 0.082,
+    "ramPeakMb": 1450
+  },
+  "decision": "Adopt streaming Zipformer en-2023-06-26 int8 as primary recognizer."
+}

@@ -36,4 +36,13 @@ export class FakeRecognizer implements Recognizer {
   stop(): void {
     this.running = false;
   }
+
+  describe(): { kind: string; model: string; version: string; threads: number } {
+    return {
+      kind: 'fake',
+      model: 'test-model',
+      version: '1.0.0',
+      threads: 1,
+    };
+  }
 }

@@ -43,13 +43,12 @@
   </div>
 
   <script>
-    const { ipcRenderer } = require('electron');
     let history = [];
     let activeItemIndex = null;
     let activeWord = '';
 
     async function loadHistory() {
-      history = await ipcRenderer.invoke('get-history');
+      history = await window.talklockAPI.getHistory();
       renderHistory();
     }
 
@@ -99,12 +98,11 @@
     });
 
     document.getElementById('applyCorrectionBtn').addEventListener('click', async () => {
-      const corrected = document.getElementById('correctionInput').value.trim();
-      if (corrected) {
-        await ipcRenderer.invoke('add-word-to-list', corrected);
+      const correction = document.getElementById('correctionInput').value.trim();
+      if (correction) {
+        await window.talklockAPI.addWordToList(correction);
+        alert(`Added "${correction}" to personal word list.`);
         document.getElementById('fixModal').style.display = 'none';
-        alert(`Added "${corrected}" to personal word list! Future transcriptions will learn this word.`);
-        loadHistory();
       }
     });
 

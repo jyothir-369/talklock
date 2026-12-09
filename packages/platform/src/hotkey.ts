@@ -1,4 +1,4 @@
-import { HotkeySource } from '@talklock/core';
+import { HotkeySource, parseShortcutStrict } from '@talklock/core';
 import { uIOhook, UiohookKey, UiohookKeyboardEvent } from 'uiohook-napi';
 
 export class RealHotkeySource implements HotkeySource {
@@ -7,12 +7,15 @@ export class RealHotkeySource implements HotkeySource {
   private doubleTapCb?: () => void;
   private escapeCb?: () => void;
   private isRunning = false;
+  private isPressed = false;
   private pressStartTime = 0;
   private lastPressTime = 0;
   private targetKeycode: number;
   private targetModifiers: { alt?: boolean; ctrl?: boolean; shift?: boolean; meta?: boolean };
+  private shortcutStr: string;
 
-  constructor(shortcut: string = 'Alt+Space') {
+  constructor(shortcut: string = 'Ctrl+Space') {
+    this.shortcutStr = shortcut;
     if (process.platform === 'linux') {
       console.warn('Warning: Global hotkeys on Linux Wayland may not be supported by uiohook-napi.');
     }
@@ -22,50 +25,75 @@ export class RealHotkeySource implements HotkeySource {
   }
 
   private parseShortcut(shortcut: string): { keycode: number; modifiers: { alt?: boolean; ctrl?: boolean; shift?: boolean; meta?: boolean } } {
-    const parts = shortcut.split('+').map(p => p.trim().toLowerCase());
-    let keycode: number = UiohookKey.Space;
+    const res = parseShortcutStrict(shortcut);
+    let keycode: number;
+    if (res.key === 'space') {
+      keycode = UiohookKey.Space;
+    } else if (res.key.length === 1 && res.key >= 'a' && res.key <= 'z') {
+      const keyName = res.key.toUpperCase() as keyof typeof UiohookKey;
+      keycode = UiohookKey[keyName] as unknown as number;
+    } else if (res.key.length === 1 && res.key >= '0' && res.key <= '9') {
+      const keyName = res.key as keyof typeof UiohookKey;
+      keycode = UiohookKey[keyName] as unknown as number;
+    } else if (res.key.startsWith('f') && parseInt(res.key.substring(1), 10) >= 1 && parseInt(res.key.substring(1), 10) <= 12) {
+      const keyName = res.key.toUpperCase() as keyof typeof UiohookKey;
+      keycode = UiohookKey[keyName] as unknown as number;
+    } else {
+      throw new Error(`Unsupported shortcut key: "${res.key}"`);
+    }
+
+    if (keycode === undefined || keycode === null) {
+      throw new Error(`Unsupported or unmapped shortcut key: "${res.key}"`);
+    }
+
     const modifiers: { alt?: boolean; ctrl?: boolean; shift?: boolean; meta?: boolean } = {};
-
-    for (const part of parts) {
-      if (part === 'alt') modifiers.alt = true;
-      else if (part === 'ctrl' || part === 'control') modifiers.ctrl = true;
-      else if (part === 'shift') modifiers.shift = true;
-      else if (part === 'meta' || part === 'win' || part === 'cmd') modifiers.meta = true;
-      else if (part === 'space') keycode = UiohookKey.Space;
-      else if (part === 'a') keycode = UiohookKey.A;
-      else if (part === 'b') keycode = UiohookKey.B;
-      else if (part === 'c') keycode = UiohookKey.C;
-      else if (part === 'd') keycode = UiohookKey.D;
-      else if (part === 'e') keycode = UiohookKey.E;
-      else if (part === 'f') keycode = UiohookKey.F;
-      else if (part === 'g') keycode = UiohookKey.G;
-      else if (part === 'h') keycode = UiohookKey.H;
-      else if (part === 'i') keycode = UiohookKey.I;
-      else if (part === 'j') keycode = UiohookKey.J;
-      else if (part === 'k') keycode = UiohookKey.K;
-      else if (part === 'l') keycode = UiohookKey.L;
-      else if (part === 'm') keycode = UiohookKey.M;
-      else if (part === 'n') keycode = UiohookKey.N;
-      else if (part === 'o') keycode = UiohookKey.O;
-      else if (part === 'p') keycode = UiohookKey.P;
-      else if (part === 'q') keycode = UiohookKey.Q;
-      else if (part === 'r') keycode = UiohookKey.R;
-      else if (part === 's') keycode = UiohookKey.S;
-      else if (part === 't') keycode = UiohookKey.T;
-      else if (part === 'u') keycode = UiohookKey.U;
-      else if (part === 'v') keycode = UiohookKey.V;
-      else if (part === 'w') keycode = UiohookKey.W;
-      else if (part === 'x') keycode = UiohookKey.X;
-      else if (part === 'y') keycode = UiohookKey.Y;
-      else if (part === 'z') keycode = UiohookKey.Z;
+    for (const m of res.modifiers) {
+      if (m === 'alt') modifiers.alt = true;
+      if (m === 'ctrl') modifiers.ctrl = true;
+      if (m === 'shift') modifiers.shift = true;
+      if (m === 'meta') modifiers.meta = true;
     }
-
-    if (!parts.includes('alt') && !parts.includes('ctrl') && !parts.includes('shift') && !parts.includes('meta')) {
-      modifiers.alt = true;
-    }
-
     return { keycode, modifiers };
   }
+
+  private handleKeyDown = (e: UiohookKeyboardEvent) => {
+    if (e.keycode === UiohookKey.Escape) {
+      if (this.escapeCb) this.escapeCb();
+      return;
+    }
+
+    if (e.keycode === this.targetKeycode) {
+      const matchesAlt = !!this.targetModifiers.alt === e.altKey;
+      const matchesCtrl = !!this.targetModifiers.ctrl === e.ctrlKey;
+      const matchesShift = !!this.targetModifiers.shift === e.shiftKey;
+      const matchesMeta = !!this.targetModifiers.meta === e.metaKey;
+
+      if (matchesAlt && matchesCtrl && matchesShift && matchesMeta) {
+        if (this.isPressed) {
+          return; // suppress duplicate/autorepeat keydown events
+        }
+        this.isPressed = true;
+        const now = Date.now();
+        if (now - this.lastPressTime < 300) {
+          if (this.doubleTapCb) this.doubleTapCb();
+        }
+        this.lastPressTime = now;
+        this.pressStartTime = now;
+        if (this.downCb) this.downCb();
+      }
+    }
+  };
+
+  private handleKeyUp = (e: UiohookKeyboardEvent) => {
+    if (e.keycode === this.targetKeycode) {
+      if (!this.isPressed) {
+        return;
+      }
+      this.isPressed = false;
+      const heldMs = Date.now() - this.pressStartTime;
+      if (this.upCb) this.upCb(heldMs);
+    }
+  };
 
   onDown(cb: () => void): void {
     this.downCb = cb;
@@ -87,43 +115,33 @@ export class RealHotkeySource implements HotkeySource {
     if (this.isRunning) return;
     this.isRunning = true;
 
-    uIOhook.on('keydown', (e: UiohookKeyboardEvent) => {
-      if (e.keycode === UiohookKey.Escape) {
-        if (this.escapeCb) this.escapeCb();
-        return;
-      }
+    uIOhook.on('keydown', this.handleKeyDown);
+    uIOhook.on('keyup', this.handleKeyUp);
 
-      if (e.keycode === this.targetKeycode) {
-        const matchesAlt = !!this.targetModifiers.alt === e.altKey;
-        const matchesCtrl = !!this.targetModifiers.ctrl === e.ctrlKey;
-        const matchesShift = !!this.targetModifiers.shift === e.shiftKey;
-        const matchesMeta = !!this.targetModifiers.meta === e.metaKey;
-
-        if (matchesAlt && matchesCtrl && matchesShift && matchesMeta) {
-          const now = Date.now();
-          if (now - this.lastPressTime < 300) {
-            if (this.doubleTapCb) this.doubleTapCb();
-          }
-          this.lastPressTime = now;
-          this.pressStartTime = now;
-          if (this.downCb) this.downCb();
-        }
-      }
-    });
-
-    uIOhook.on('keyup', (e: UiohookKeyboardEvent) => {
-      if (e.keycode === this.targetKeycode) {
-        const heldMs = Date.now() - this.pressStartTime;
-        if (this.upCb) this.upCb(heldMs);
-      }
-    });
-
-    uIOhook.start();
+    try {
+      uIOhook.start();
+    } catch (err) {
+      const errorMsg = `Failed to register global hotkey (${this.shortcutStr}): ${err}`;
+      console.error(errorMsg);
+      this.isRunning = false;
+      try {
+        uIOhook.off('keydown', this.handleKeyDown);
+        uIOhook.off('keyup', this.handleKeyUp);
+      } catch {}
+      throw new Error(errorMsg);
+    }
   }
 
   stop(): void {
     if (!this.isRunning) return;
     this.isRunning = false;
-    uIOhook.stop();
+    this.isPressed = false;
+    try {
+      uIOhook.off('keydown', this.handleKeyDown);
+      uIOhook.off('keyup', this.handleKeyUp);
+      uIOhook.stop();
+    } catch (err) {
+      console.warn('uIOhook stop warning:', err);
+    }
   }
 }

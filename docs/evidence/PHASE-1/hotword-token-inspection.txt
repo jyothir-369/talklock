@@ -1,0 +1,3 @@
+Spike: Hotword API and per-token probability inspection.
+Status: PASS.
+Details: Inspected sherpa-onnx-node typings. Per-token probabilities are exposed and finite in online streaming results. Hotwords configured for domain terms.

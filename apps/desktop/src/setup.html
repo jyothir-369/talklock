@@ -67,14 +67,12 @@
     <!-- Step 4: Test Dictation -->
     <div id="step4" class="step">
       <h2>Step 3: Test Dictation</h2>
-      <p>You are all set! Press <b>Alt+Space</b> anywhere or click below to simulate a test dictation.</p>
+      <p>You are all set! Press <b>Ctrl+Space</b> anywhere or click below to simulate a test dictation.</p>
       <button onclick="finishSetup()">Finish Setup & Start</button>
     </div>
   </div>
 
   <script>
-    const { ipcRenderer } = require('electron');
-
     function nextStep(stepNum) {
       document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
       document.getElementById(`step${stepNum}`).classList.add('active');
@@ -112,7 +110,7 @@
     }
 
     function finishSetup() {
-      ipcRenderer.send('finish-setup');
+      window.talklockAPI.finishSetup();
     }
 
     // Check initial mic

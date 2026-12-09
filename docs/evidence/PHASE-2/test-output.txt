@@ -1,0 +1,20 @@
+TalkLock Phase 2 Test Output:
+RUN  v2.1.9 C:/Users/raghava/OneDrive/Desktop/talklock
+
+ ✓ packages/engine/src/__tests__/voicelock.test.ts (3 tests)
+ ✓ packages/core/src/__tests__/punctuation.test.ts (4 tests)
+ ✓ packages/core/src/__tests__/stability.test.ts (3 tests)
+ ✓ packages/core/src/__tests__/matcher.test.ts (6 tests)
+ ✓ packages/core/src/__tests__/config.test.ts (5 tests)
+ ✓ packages/engine/src/__tests__/cleaner.test.ts (3 tests)
+ ✓ packages/core/src/__tests__/punctuationModel.test.ts (2 tests)
+ ✓ packages/core/src/__tests__/conformance.test.ts (1 test)
+ ✓ packages/core/src/__tests__/pipeline.test.ts (1 test)
+ ✓ packages/platform/src/__tests__/platform.test.ts (14 tests)
+ ✓ packages/core/src/__tests__/statemachine.test.ts (4 tests)
+ ✓ packages/engine/src/__tests__/supervisor.test.ts (5 tests)
+
+ Test Files  12 passed (12)
+      Tests  51 passed (51)
+   Start at  12:43:39
+   Duration  17.67s

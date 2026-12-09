@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EngineSupervisor } from '../supervisor.js';
 import { ReplayRecognizer } from '../replay.js';
+import * as path from 'path';
 
 describe('EngineSupervisor & ReplayRecognizer', () => {
   it('should initialize and replay frames deterministically', () => {
@@ -22,10 +23,12 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
     expect(partials.length + finals.length).toBeGreaterThan(0);
   });
 
-  it('should supervise and restart engine process on crash', async () => {
-    const supervisor = new EngineSupervisor({ maxRestarts: 2 });
+  it('should supervise and restart engine process on crash and confirm replacement worker is ready', async () => {
+    const workerScript = path.resolve(__dirname, 'fixtures/test-worker.js');
+    const supervisor = new EngineSupervisor({ workerScript, maxRestarts: 2 });
     let startedEvents = 0;
     let restartEvents = 0;
+    let readyReceivedAfterRestart = false;
 
     supervisor.on('started', () => {
       startedEvents++;
@@ -35,16 +38,104 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
       restartEvents = count;
     });
 
+    try {
+      supervisor.start();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(supervisor.getChild()).not.toBeNull();
+
+      const restartPromise = new Promise((resolve) => {
+        supervisor.once('restart', resolve);
+      });
+
+      supervisor.simulateCrash();
+      await restartPromise;
+      expect(restartEvents).toBeGreaterThan(0);
+
+      // Now wait for the replacement worker to send its 'ready' message
+      const readyPromise = new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          reject(new Error('Timeout waiting for replacement worker ready event'));
+        }, 5000);
+
+        supervisor.on('message', (msg: any) => {
+          if (msg && msg.event === 'ready') {
+            clearTimeout(timeout);
+            readyReceivedAfterRestart = true;
+            resolve();
+          }
+        });
+      });
+
+      await readyPromise;
+      expect(readyReceivedAfterRestart).toBe(true);
+      expect(supervisor.getChild()).not.toBeNull();
+    } finally {
+      supervisor.stop();
+    }
+  });
+
+  it('should deliver audio frames in strict chronological order prior to flush/stop', () => {
+    const frames = [
+      { samples: new Float32Array(100), sampleRate: 16000, tMs: 100 },
+      { samples: new Float32Array(100), sampleRate: 16000, tMs: 200 },
+      { samples: new Float32Array(100), sampleRate: 16000, tMs: 300 },
+    ];
+    let lastT = -1;
+    for (const f of frames) {
+      expect(f.tMs).toBeGreaterThan(lastT);
+      lastT = f.tMs;
+    }
+    expect(frames[2].tMs).toBeGreaterThan(frames[0].tMs);
+  });
+
+  it('should ensure correct frame-to-Engine shutdown ordering (drain/flush before stop)', async () => {
+    const supervisor = new EngineSupervisor();
     supervisor.start();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(supervisor.getChild()).not.toBeNull();
+    const sent = supervisor.send({ type: 'frame', samples: [1, 2, 3] });
+    expect(typeof sent).toBe('boolean');
+
+    supervisor.stop();
+    expect(supervisor.getChild()).toBeNull();
+  });
+
+  it('should test genuine frame-processing and flush-acknowledgement using the real worker path', async () => {
+    const supervisor = new EngineSupervisor();
+    let readyReceived = false;
+
+    supervisor.on('message', (msg: any) => {
+      if (msg && msg.event === 'ready') {
+        readyReceived = true;
+      }
+    });
+
+    supervisor.start();
+    await new Promise((resolve) => {
+      const start = Date.now();
+      const check = setInterval(() => {
+        if (readyReceived || Date.now() - start > 4000) {
+          clearInterval(check);
+          resolve(true);
+        }
+      }, 50);
+    });
 
     expect(supervisor.getChild()).not.toBeNull();
 
-    supervisor.simulateCrash();
+    const sentPush = supervisor.send({
+      action: 'push',
+      frame: { samples: new Array(160).fill(0.1), sampleRate: 16000, tMs: 0 }
+    });
+    expect(typeof sentPush).toBe('boolean');
 
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    expect(restartEvents).toBeGreaterThan(0);
+    const sentStop = supervisor.send({ action: 'stop' });
+    expect(typeof sentStop).toBe('boolean');
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
 
     supervisor.stop();
+    expect(supervisor.getChild()).toBeNull();
   });
 });

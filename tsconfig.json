@@ -11,5 +11,11 @@
     "declaration": true,
     "sourceMap": true
   },
-  "include": []
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/engine" },
+    { "path": "packages/platform" },
+    { "path": "apps/desktop" }
+  ]
 }

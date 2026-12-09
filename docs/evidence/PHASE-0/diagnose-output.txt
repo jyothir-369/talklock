@@ -1,0 +1,10 @@
+
+> talklock@1.0.0 diagnose
+> node tools/diagnose.js
+
+TalkLock Diagnose Tool
+---------------------
+Node version: v24.15.0
+Platform: win32 x64
+State Machine instantiated successfully: true
+Diagnosis completed: All core modules loaded and verified.

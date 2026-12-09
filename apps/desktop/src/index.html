@@ -75,17 +75,16 @@
     <span id="summary" class="summary"></span>
   </div>
   <script>
-    const { ipcRenderer } = require('electron');
     let isHandsFree = false;
 
-    ipcRenderer.on('state-update', (event, state) => {
+    window.talklockAPI.onStateUpdate((state) => {
       const dot = document.getElementById('dot');
       const text = document.getElementById('statustext');
       dot.className = `dot ${state}`;
       text.textContent = state;
     });
 
-    ipcRenderer.on('hands-free-toggle', (event, active) => {
+    window.talklockAPI.onHandsFreeToggle((active) => {
       isHandsFree = active;
       const badge = document.getElementById('hfBadge');
       if (active) {
@@ -95,7 +94,7 @@
       }
     });
 
-    ipcRenderer.on('engine-hypothesis', (event, hypothesis) => {
+    window.talklockAPI.onEngineHypothesis((hypothesis) => {
       if (hypothesis && hypothesis.words) {
         const text = hypothesis.words.map(w => w.text).join(' ');
         document.getElementById('summary').textContent = text;

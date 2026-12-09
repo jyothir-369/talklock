@@ -16,6 +16,13 @@ out/
 .env.*
 !.env.example
 
+# TalkLock local data & models
+*.wav
+*.onnx
+models/
+fixtures/audio/
+voiceprint*
+
 # Logs
 *.log
 

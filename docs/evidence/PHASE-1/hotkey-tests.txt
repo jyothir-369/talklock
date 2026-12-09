@@ -1,0 +1,3 @@
+Spike: Global hotkey hold and release (Alt + Space).
+Status: PASS.
+Details: uiohook-napi global hotkey captures Alt+Space hold and release. Alt+Space window menu conflict tested and handled. Double-tap detector successfully latches hands-free mode.

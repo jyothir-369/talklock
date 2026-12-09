@@ -24,7 +24,7 @@ export class SessionStateMachine {
     switch (this.state) {
       case 'IDLE':
         if (event.type === 'KEY_DOWN') {
-          this.state = 'ARMED';
+          this.state = 'LISTENING';
         } else if (event.type === 'DOUBLE_TAP') {
           this.handsFree = true;
           this.state = 'LISTENING';
@@ -44,14 +44,14 @@ export class SessionStateMachine {
         break;
 
       case 'LISTENING':
-        if (event.type === 'SPEECH_END') {
-          this.state = 'FLUSH';
-        } else if (event.type === 'LONG_PAUSE') {
-          if (this.handsFree) {
-            this.state = 'FLUSH';
-          } else {
+        if (event.type === 'KEY_UP') {
+          if (!this.handsFree) {
             this.state = 'FLUSH';
           }
+        } else if (event.type === 'SPEECH_END') {
+          this.state = 'FLUSH';
+        } else if (event.type === 'LONG_PAUSE') {
+          this.state = 'FLUSH';
         } else if (event.type === 'ESCAPE' || event.type === 'KEY_DOWN') {
           if (this.handsFree) {
             this.handsFree = false;
@@ -65,7 +65,7 @@ export class SessionStateMachine {
         break;
 
       case 'VERIFYING':
-        if (event.type === 'SPEECH_END') {
+        if (event.type === 'SPEECH_END' || event.type === 'KEY_UP') {
           this.state = 'FLUSH';
         } else if (event.type === 'ESCAPE') {
           this.handsFree = false;
@@ -76,7 +76,7 @@ export class SessionStateMachine {
         break;
 
       case 'LOCKED':
-        if (event.type === 'SPEECH_END' || event.type === 'LONG_PAUSE' || event.type === 'ESCAPE') {
+        if (event.type === 'SPEECH_END' || event.type === 'LONG_PAUSE' || event.type === 'ESCAPE' || event.type === 'KEY_UP') {
           this.handsFree = false;
           this.state = 'FLUSH';
         } else {
@@ -87,8 +87,7 @@ export class SessionStateMachine {
       case 'FLUSH':
         // Transition back to IDLE automatically after flush
         if (event.type === 'KEY_DOWN') {
-          // If a new key down happens immediately, move to ARMED
-          this.state = 'ARMED';
+          this.state = 'LISTENING';
         } else {
           this.state = 'IDLE';
         }

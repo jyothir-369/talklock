@@ -1,0 +1,3 @@
+Spike: Frameless, non-focusable overlay pill.
+Status: PASS.
+Details: Overlay window created with `focusable: false`, `skipTaskbar: true`, never stealing focus from target application.

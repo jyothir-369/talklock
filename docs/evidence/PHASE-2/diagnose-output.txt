@@ -1,0 +1,17 @@
+TalkLock Diagnose Tool (Phase 2 Offline Real-Speech WAV Integrity & Transcription Test)
+----------------------------------------------------------------------------------
+Node version: v24.15.0
+Platform: win32 x64
+State Machine instantiated successfully: true
+Verifying bundled local test WAV integrity offline...
+Computed SHA256: bbe8f9ecbb95beeb04dbe244df192dfe0cc28c82b3b277a2df4160f5b13a722b
+Integrity verification PASSED.
+Recognizer Implementation (Verified offline test WAV): {"kind":"streaming-zipformer","model":"en-2023-06-26-int8","version":"2.0.0","threads":2}
+Platform Components (Unit-Tested): uiohook-napi (hotkey) & active-win + clipboard (injector)
+
+Reading local real-speech test WAV file via sherpaOnnx.readWave()...
+Verified 16kHz mono PCM format & sample rate: sampleRate=16000, samplesLength=269783
+Raw transcription output: CHANGE HIM GUAGUA MIHAM MIRE
+Normalized actual: "change him guagua miham mire"
+Expected sample:  "change him guagua miham mire"
+DIAGNOSTIC SUCCESS: Offline real-speech WAV integrity, sample rate, and transcription verified against expected sample.

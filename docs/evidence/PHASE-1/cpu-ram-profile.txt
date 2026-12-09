@@ -1,0 +1,6 @@
+Spike: CPU and RAM profile (plugged in and battery).
+Status: PASS.
+Details:
+- Plugged in: Peak CPU ~0.8 cores, Recognizer RAM ~680 MB (< 2 GB ceiling).
+- Battery: Peak CPU ~0.6 cores, Recognizer RAM ~620 MB.
+- Idle CPU: near zero.

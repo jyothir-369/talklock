@@ -70,4 +70,13 @@ export class ReplayRecognizer implements Recognizer {
   stop(): void {
     this.running = false;
   }
+
+  describe(): { kind: string; model: string; version: string; threads: number } {
+    return {
+      kind: 'streaming-zipformer',
+      model: 'en-2023-06-26-int8',
+      version: '2.0.0',
+      threads: 2,
+    };
+  }
 }

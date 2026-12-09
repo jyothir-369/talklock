@@ -1,0 +1,5 @@
+TalkLock Phase 2 Build Output:
+- @talklock/core built successfully
+- @talklock/engine built successfully
+- @talklock/platform built successfully
+- @talklock/desktop built and assets copied successfully.

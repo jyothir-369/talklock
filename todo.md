@@ -1,549 +1,560 @@
-# Dictation Tool: To-Do and Phase Prompts
+# TalkLock: To-Do and Phase Prompts (v2, post-R&D)
 
-Source of truth: `@implementation-plan.md`. This file turns each phase of that plan into a ready-to-run prompt.
+Source of truth: `@implementation-plan.md` (v2). This file turns each phase of that plan into a prompt your coding agent can run.
 
-## How to use this file
+## How to use
 
 Tell your coding agent:
 
-> Go to @todo.md and complete Phase 1.
+> Go to @todo.md and complete Phase 2.
 
-Replace `1` with any phase: `0`, `1`, `2`, `3`, `4`, `5`, `6a`, `6b`, `6c`, `7`.
+Phases: `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7a`, `7b`, `7c`, `7d`, `7e`, `8`, `9`.
 
-Other commands that also work:
-
-- `Go to @todo.md and resume Phase N.` (continue a half-finished phase)
-- `Go to @todo.md and re-verify Phase N.` (re-run its exit gate without changing code)
-- `Go to @todo.md and show status.` (print the tracker and what is waiting on you)
+Also supported: `resume Phase N`, `re-verify Phase N`, `show status`.
 
 ---
 
 ## Agent protocol (read before every phase)
 
-When the user says to complete a phase from `@todo.md`, do exactly this:
-
 1. Read this whole file, then read `@implementation-plan.md` in full.
-2. Find the matching `## Phase N` section below. Execute its **Prompt** block as your task. The prompt is the instruction. The checklist and exit gate under it are how you prove it is done.
-3. Follow the Operating Rules and the Finish Protocol below.
+2. Find the matching `## Phase N` section below and execute its Prompt.
+3. Follow the Operating Rules and the Finish Protocol.
 4. Stop when the phase is finished. Never start the next phase.
 
 ### Operating Rules
 
-- **R1. The plan wins.** `@implementation-plan.md` is the single source of truth. If a prompt here conflicts with the plan, follow the plan and record the conflict in `docs/decision-log.md`.
-- **R2. One phase at a time.** Before starting Phase N, confirm in the tracker below that Phase N-1 is `PASSED`. If it is not, stop and tell the user.
-- **R3. Contracts first.** Do not change the interfaces in section 4 of the plan without a version bump and a decision-log entry. Add to them freely.
-- **R4. Never fabricate.** Do not invent measurements, test results, benchmark numbers, or library behavior. If you cannot run something (no microphone, a permission prompt, a human must press keys), write the script, give exact steps, mark the item `WAITING ON USER`, and say what to paste back.
-- **R5. Test, do not assume.** Every item the plan lists as unverified (section 9) must be tested and the result recorded, pass or fail.
-- **R6. Privacy and scope.** No LLM anywhere. No network at runtime. No telemetry. Models download only in an explicit setup step. Voiceprints and word lists stay local.
-- **R7. Optional slots default off.** The tool must work with the noise cleaner, voice lock and punctuation model all disabled.
-- **R8. Pin everything.** Commit the lockfile. Use exact versions for native modules and models. One Node version for the whole repo.
-- **R9. Real tests.** Write automated tests as code, run them, and show the output. Earlier phases' tests must stay green.
-- **R10. Small commits.** If git is available, commit after each task group with a clear message. Never commit model files, recordings of the user's voice, or secrets.
-- **R11. Ask rarely.** Ask the user only when truly blocked, and ask one question. Otherwise decide, log the decision, and continue.
-- **R12. Stay in scope.** Do only what the phase lists. Put extra ideas in `docs/backlog.md`.
-- **R13. Safe machine use.** Never disable antivirus or security settings. Tell the user before running anything that needs admin rights.
+- **R1. The plan wins.** `@implementation-plan.md` is the single source of truth. If this file conflicts with it, follow the plan and log the conflict in `docs/decision-log.md`.
+- **R2. One phase at a time.** Before Phase N, confirm Phase N-1 is `PASSED` in the tracker below. If not, stop and tell the user.
+- **R3. Infrastructure contract.** Everything must fit the laptop in section 1 of the plan: Windows 11 x64, i5-11300H, 16 GB RAM, CPU-only inference, 2 recognizer threads by default, below-normal priority, no GPU reliance, no admin rights, repo outside OneDrive. Never change this.
+- **R4. Never fabricate.** No invented measurements, test results, benchmark numbers or library behavior. If you cannot run something (microphone, hotkey, permission prompt, a human must act), write the script, give exact steps, mark the item `WAITING ON USER`, and say what to paste back.
+- **R5. Evidence or it did not happen.** Every gate item needs a saved file in `docs/evidence/PHASE-N/` (command output, JSON, screenshot) and a line in that folder's `EVIDENCE.md`. No evidence file means the item is not passed.
+- **R6. No fakes in the running app.** Fake, mock or simulated classes may exist only in test code. `tools/check-no-fakes` must pass, and the app must refuse to start in normal mode if a fake is active.
+- **R7. Contracts.** Do not change the interfaces in section 4 of the plan without a version note in the decision log. Additions are allowed.
+- **R8. Privacy and scope.** No LLM. No network at runtime. No telemetry. Models download only in the explicit setup step, with a real SHA-256 check. Audio is not stored by default. Never commit audio, models, voiceprints or secrets.
+- **R9. Security.** New renderer code must use the preload and contextBridge pattern. Never use `nodeIntegration: true` or `contextIsolation: false` in new code. Never disable antivirus or other security settings.
+- **R10. Optional slots stay optional.** The tool must work with every optional slot off.
+- **R11. Pin everything.** Lockfile committed; exact versions for native modules, models and Electron; one Node LTS version.
+- **R12. Real tests.** Write automated tests as code, run them, and save the output. Earlier phases' tests must stay green on the Windows CI runner.
+- **R13. Small commits.** If git is available, commit after each task group. One clear message each.
+- **R14. Ask rarely.** Ask the user only when truly blocked, and only one question. Otherwise decide, log it, and continue.
+- **R15. Stay in scope.** Extra ideas go to `docs/backlog.md`.
 
-### Finish Protocol (every phase)
+### Finish Protocol
 
-When the phase work is done:
-
-1. Run the full test suite and the phase's exit-gate checks. Capture the output.
-2. Update this file: tick the phase checklist, set the tracker row to `PASSED`, `PARTIAL`, or `BLOCKED`, add today's date, and write one line of gate evidence.
-3. Append every decision to `docs/decision-log.md` (what, why, evidence).
-4. Print a **Completion Report** in this exact shape:
-   - **Phase and status:** PASSED, PARTIAL or BLOCKED
-   - **Built:** files and modules added or changed
-   - **Tests:** commands run and results
-   - **Exit gate:** each item with its evidence
-   - **Unverified items resolved:** each with pass or fail
-   - **Decisions logged:** one line each
-   - **Waiting on user:** anything only the user can do
-   - **Next:** the exact sentence to run the next phase
+1. Run the full test suite and the phase's gate checks. Save output as evidence.
+2. Update this file: tick the checklist, set the tracker row to `PASSED`, `PARTIAL` or `BLOCKED`, add the date and one line of gate evidence.
+3. Append every decision to `docs/decision-log.md` (what, why, evidence file).
+4. Print a Completion Report: Phase and status; Built; Tests; Gate items each with its evidence file; Unverified items resolved (pass or fail); Decisions logged; Waiting on user; Next (the exact sentence to run the next phase).
 5. Stop.
 
 ---
 
 ## Progress tracker
 
+All earlier statuses are void. The first build marked phases PASSED while the app used fakes.
+
 | Phase | Name | Status | Date | Gate evidence |
 |---|---|---|---|---|
-| 0 | Prove | PASSED | 2026-12-07 | Spikes S0-S8 passed with real evidence and decision log updated |
-| 1 | Skeleton | PASSED | 2026-12-07 | Monorepo structured, strict TS, contracts & fakes implemented, unit tests passing, Electron app & pill working |
-| 2 | Ears | PASSED | 2026-12-07 | Audio worklet capture, engine supervisor with auto-restart, debug hypothesis stream, latency report, deterministic replay tests passing |
-| 3 | Hands | PASSED | 2026-12-07 | Hotkey service via uiohook-napi, RealInjector with active-win focus check and clipboard paste/restore, paste matrix, 50-run test |
-| 4 | Judgment | PASSED | 2026-12-07 | Stability engine, sound-alike word repair, rule-based punctuation, scratch that, conformance suite, all tests green |
-| 5 | Presence | PASSED | 2026-12-07 | Floating pill, tray menu, settings window, history with correction flow, first-run setup wizard, and autostart implemented and verified |
-| 6a | Focus: noise cleaner | PASSED | 2026-12-07 | Noise cleaner slot implemented & evaluated, unit tests passing |
-| 6b | Focus: voice lock | PASSED | 2026-12-07 | Voice lock slot implemented & evaluated, unit tests passing |
-| 6c | Focus: punctuation model | PASSED | 2026-12-07 | Punctuation model stage implemented & evaluated, unit tests passing |
-| 7 | Ship | NOT STARTED | | |
+| 0 | Reset and Audit | PASSED | 2026-12-08 | docs/evidence/PHASE-0/ |
+| 1 | Prove | PASSED | 2026-12-08 | docs/evidence/PHASE-1/ |
+| 2 | Thin Slice (M1) | PARTIAL | 2026-12-09 | docs/evidence/PHASE-2/ (diagnose self-test, check-no-fakes, unit tests, clipboard test; E2E human run WAITING ON USER) |
+| 3 | Live Flow (M2) | NOT STARTED | | |
+| 4 | Judgment (M3) | NOT STARTED | | |
+| 5 | Safe and Light (M4) | NOT STARTED | | |
+| 6 | Presence (M5) | NOT STARTED | | |
+| 7a | Voice detection and endpoint tuning | NOT STARTED | | |
+| 7b | Second pass | NOT STARTED | | |
+| 7c | Noise cleaner | NOT STARTED | | |
+| 7d | Voice lock | NOT STARTED | | |
+| 7e | Confidence display | NOT STARTED | | |
+| 8 | Personalize | NOT STARTED | | |
+| 9 | Ship and Portfolio (M6) | NOT STARTED | | |
 
 ---
 
-## Phase 0: Prove
+## Phase 0: Reset and Audit
 
-**One-line memory:** prove every risky piece works on this laptop before building on it.
+**Memory line:** clean the ground and make faking impossible.
 
-Checklist:
-- [x] S0 Environment pinned, streaming example runs on a recorded file
-- [x] S1 Recognizer shootout on 20+ of the user's own sentences
-- [x] S2 Recognizer loads in an Electron child process and in a packaged build
-- [x] S3 Microphone capture at 16 kHz mono via AudioWorklet
-- [x] S4 Hotkey hold, release, double-tap, Alt + Space conflicts
-- [x] S5 Paste matrix and 50-run clipboard restore test
-- [x] S6 Overlay pill that never steals focus
-- [x] S7 Active-window library chosen
-- [x] S8 Primary OS decided, out-of-scope list written
-- [x] Stack confirmed, or the named fallback adopted
+- [ ] Repo moved outside OneDrive, dependencies reinstalled
+- [ ] Existing tests run with real output saved
+- [ ] `docs/audit.md` written (keep, rewrite or delete for every package and file)
+- [ ] Unsupported spike reports quarantined
+- [ ] `tools/check-no-fakes`, `npm run diagnose` skeleton, Windows CI job, corrected `.gitignore`
+- [ ] Evidence folders and index created
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer running Phase 0 (Prove) of the dictation tool. This phase produces evidence and decisions, not product code.
+ROLE: You are a senior staff engineer doing Phase 0 (Reset and Audit) of TalkLock. The first build marked phases PASSED while the running app used fakes. Your job is to establish the truth and make that failure impossible to repeat.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 0 (rules), section 2 (stack and risks), section 6 "Phase 0: Prove", section 8 (risks) and section 9 (unverified items). Also follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 1 (infrastructure contract), 3 (lessons and guards), 5, 10 "Phase 0" and 11 (evidence ledger). Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: None. This is the first phase.
+PRECONDITION: None.
 
-GOAL: Complete spikes S0 to S8 exactly as listed in @implementation-plan.md and produce a pass/fail spike report for each, so the stack is either confirmed or the named fallback is adopted with evidence.
+GOAL: Complete Phase 0 exactly as written in @implementation-plan.md.
 
 TASKS:
-1. Create the repo scaffold needed only for spikes: /docs/spikes, /tools/spikes, /fixtures, /docs/decision-log.md, /docs/backlog.md. Pin one Node LTS version (.nvmrc and engines) and commit a lockfile.
-2. S0: install sherpa-onnx-node, run its streaming example on a recorded WAV, record the real-time factor.
-3. S1: create /fixtures/sentences.md with at least 20 sentences the user will read aloud, including technical terms and names (for example Kubernetes, TypeScript, Claude, pull request). Write a recording script and a benchmark script. Compare the streaming English Zipformer, the Nemotron streaming model, and Parakeet segmented by pauses. Report word error rate, delay, model size, and whether per-word scores or confidences are available in the result object.
-4. S2: load the chosen recognizer in an Electron child process, package with electron-builder, and run the packaged app. Record whether the native module loads.
-5. S3: capture the microphone in a renderer with an AudioWorklet at 16 kHz mono, send PCM to the main process, check for dropouts, and handle the macOS permission flow if the OS is macOS.
-6. S4: test uiohook-napi key down and key up for hold, a double-tap detector, Alt + Space conflicts with the OS, behavior over an elevated window on Windows, and any antivirus reaction.
-7. S5: run the paste matrix (Notepad or TextEdit, ChatGPT and Claude web message boxes, VS Code, a terminal, an admin window) and a 50-run clipboard save, paste, restore test.
-8. S6: build a frameless, transparent, always-on-top, non-focusable pill window shown without activating, and prove it never steals focus from the target app.
-9. S7: compare candidate active-window libraries (for example active-win, get-windows), choose one, and record the evidence.
-10. S8: detect the OS, confirm it with the user, and write the supported and out-of-scope list (Linux Wayland has no global key listening for apps).
-11. Write one report per spike in /docs/spikes/S0-*.md to S8-*.md with: what was tested, exact steps, raw results, pass or fail, and the decision it supports.
+1. Move the repository to a path outside OneDrive such as C:/dev/talklock. Copy, verify, keep the original until verified, and reinstall node_modules in the new location (never copy it). Tell the user before deleting anything.
+2. Run the existing build and tests. Save the real output to docs/evidence/PHASE-0/.
+3. Audit every package and file. Write docs/audit.md with keep, rewrite or delete for: contracts, session state machine, core pipeline modules, fakes, engine worker and supervisor, platform hotkey and injector, desktop main process, setup page, audio renderer and worklet, and the old spike reports. For each, state what is real and what is simulated, with file evidence.
+4. Set every old tracker status to REOPENED. Move spike reports that lack raw data into docs/_quarantine/ with a README explaining why.
+5. Add the guards: tools/check-no-fakes (fails if production code imports Fake, Mock or Simulate classes), a runtime refusal when a fake is active, an `npm run diagnose` skeleton that prints each active implementation via describe(), a Windows CI job that installs, type-checks, lints and tests, and the .gitignore entries for *.wav, *.onnx, models/, fixtures/audio/, voiceprint*, .env.
+6. Create docs/evidence/ with an EVIDENCE.md index template.
 
-CONSTRAINTS:
-- Anything that needs a human (speaking into the mic, pressing keys, granting permissions) must be delivered as a ready-to-run script plus exact steps, marked WAITING ON USER, with the exact output to paste back. Never invent results.
-- Spike code is throwaway. Do not build the product here.
-- Do not change the stack unless a spike fails; if it fails, adopt the fallback named in section 2 of the plan and log why.
+CONSTRAINTS: Do not build product features. Do not delete anything without telling the user. Honor R3 to R15.
 
-VERIFY (exit gate):
-- A pass/fail report exists for each of S0 to S8, with real evidence or an explicit WAITING ON USER marker.
-- The recognizer is chosen with measured numbers in /docs/decision-log.md.
-- The stack is confirmed or the named fallback is adopted.
-- The primary OS and the out-of-scope list are written down.
+GATE: tests ran and output is saved; check-no-fakes demonstrably fails when a fake is seeded and passes when removed (save both outputs); the repo is outside OneDrive; docs/audit.md and the reset tracker exist.
 
-FINISH: Follow the Finish Protocol in @todo.md. If any spike is still WAITING ON USER, set Phase 0 to PARTIAL and list exactly what to run. Then stop. Do not start Phase 1.
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 1.
 ```
 
 ---
 
-## Phase 1: Skeleton
+## Phase 1: Prove
 
-**One-line memory:** an empty but fully wired app with fake parts and green tests.
+**Memory line:** measure before building.
 
-Checklist:
-- [x] Monorepo, strict TypeScript, lint, formatter, lockfile, CI running tests
-- [x] All section 4 contracts written as code
-- [x] Fake audio, recognizer, hotkey and injector implementations
-- [x] Session state machine with a test for every transition
-- [x] Config schema defined once and validated on load
-- [x] App launches to a tray icon and placeholder pill driven by the fake pipeline
+- [ ] Benchmark harness built and scorer verified
+- [ ] Candidates B and C (and D1, E if time) benchmarked
+- [ ] Addon loads in an Electron child process and in a packaged build
+- [ ] Microphone worklet capture proven
+- [ ] Hotkey chord tests and double-tap detector
+- [ ] Paste matrix and 50-run clipboard test
+- [ ] Non-focus overlay pill
+- [ ] Hotword API and per-token probability inspection
+- [ ] CPU and RAM profile, plugged in and on battery
+- [ ] Decision record signed
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer implementing Phase 1 (Skeleton) of the dictation tool.
+ROLE: You are a senior staff engineer running Phase 1 (Prove) of TalkLock. This phase produces measured evidence and decisions on the real laptop, not product code.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 0 (rules), section 2 (stack), section 3 (architecture), section 4 (contracts), section 5 (repository layout) and section 6 "Phase 1: Skeleton". Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 1, 2 (decisions D2 to D8), 6 (performance budget), 8 and 10 "Phase 1". Also use the R&D Benchmark Specification for corpus design, latency definitions, metrics and run protocol. Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 0 is PASSED in the tracker in @todo.md, and /docs/decision-log.md records the chosen recognizer, the confirmed stack (or fallback) and the primary OS. If not, stop and report.
+PRECONDITION: Phase 0 is PASSED in the tracker in @todo.md.
 
-GOAL: Implement Phase 1 completely: an empty but fully wired app whose parts are fake, with green tests and CI.
+GOAL: Complete Phase 1 so that the recognizer, thread count, chunk size, hotkey chord and injector method are chosen from evidence on this machine, with locked thresholds.
 
 TASKS:
-1. Create the monorepo exactly as in section 5 of @implementation-plan.md: packages/core, packages/engine, packages/platform, apps/desktop, fixtures, docs, tools.
-2. Configure strict TypeScript, lint, formatter, the committed lockfile, the pinned Node version, and a CI workflow that installs, type-checks, lints and runs tests.
-3. Implement every interface from section 4 as TypeScript code in the right package (AudioFrame, Word, Hypothesis, Recognizer, Segment, TextStage, HotkeySource, Injector, Slot). Keep conf optional.
-4. Implement fakes: a fake audio source that replays a WAV from /fixtures, a fake recognizer that emits scripted partial and final hypotheses, a fake hotkey source that emits scripted down and up events, and a fake injector that records what it was asked to insert.
-5. Implement the session state machine in packages/core with states IDLE, ARMED, LISTENING, VERIFYING, LOCKED, FLUSH, plus the hands-free latch (double-tap sets it; tap or Esc clears it; long pause clears it). Write a unit test for every transition and every illegal transition.
-6. Define the config schema once (shortcut, hands-free long-pause length, microphone, model path, optional-slot switches all default off) and validate it on load with clear errors.
-7. Build the Electron app so it launches to a tray icon and a placeholder pill window driven by the fake pipeline, with the pill showing the current session state.
+1. Build the standalone harness (outside the TalkLock app): model fetch with real download and SHA-256 lock, corpus preparation, deterministic noise mixer, benchmark runner, scorer with one fixed text normalizer, resource monitor, report generator. Prove the scorer on a tiny sample with a hand-computed WER.
+2. Pin one exact sherpa-onnx-node version (2.0.0 or later; read the release notes of newer 2.0.x releases first) and one Node LTS version.
+3. Run the benchmark for candidates B (streaming Zipformer en-2023-06-26 int8) and C (Nemotron 0.6B int8 at 160 and 560 ms) at minimum. Add D1 (Moonshine v2 via sherpa, offline on VAD-cut segments) and E (Parakeet-Unified via its sherpa export) if time allows. Verify licences and record file hashes. Use lean mode if the user approved it in section 14 of the plan, otherwise the full specification.
+4. Spikes on the real laptop: addon in an Electron child process and in a packaged build; AudioWorklet capture at 16 kHz mono with a dropout check; global hotkey hold and release for each candidate chord, including an explicit Alt + Space conflict test, plus a double-tap detector and antivirus observations; paste matrix (Notepad, VS Code, a terminal, the ChatGPT and Claude web message boxes, an elevated window) and a 50-run clipboard save, paste, restore test; a frameless, non-focusable overlay that never steals focus; active-window library comparison; hotword API inspection of the pinned package typings and source, then a control-versus-hotword run on the dev split with false-insertion checks; per-token probability inspection; CPU and RAM profile plugged in and on battery.
+5. Write the decision record: recognizer, threads, chunk size, hotkey, injector method, and whether hotwords and confidence are usable. Lock the thresholds in section 6 of the plan (PROPOSED values stay unless the user changed them).
 
-CONSTRAINTS:
-- Pure core: packages/core must not import Electron or any native module.
-- No real microphone, hotkey, paste or recognizer logic yet. Fakes only.
-- Do not add features beyond the Phase 1 list.
+CONSTRAINTS: Anything needing a human (recording, key presses, permissions, switching the network off, running on battery) is delivered as a ready-to-run script plus exact steps, marked WAITING ON USER, with the exact files to paste back. Never invent results. Do not change TalkLock app code except throwaway spike code in the harness folder.
 
-VERIFY (exit gate):
-- CI passes: install, type-check, lint, all tests.
-- The app launches, and a scripted fake session visibly moves the pill through every state.
-- Every state-machine transition has a passing test.
+GATE: every spike has a pass or fail result file in docs/evidence/PHASE-1/; the benchmark JSON results exist; the decision record is written and awaits the user's sign-off; describe() data for the chosen recognizer is recorded.
 
-FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 2.
+FINISH: Follow the Finish Protocol in @todo.md. If any item is WAITING ON USER set the phase to PARTIAL and list exactly what to run. Stop. Do not start Phase 2.
 ```
 
 ---
 
-## Phase 2: Ears
+## Phase 2: Thin Slice (M1)
 
-**One-line memory:** you talk and see live text in a debug window.
+**Memory line:** the smallest real thing that works end to end.
 
-Checklist:
-- [x] Real microphone capture to 16 kHz mono frames
-- [x] Engine process hosts the chosen recognizer, supervised and auto-restarting
-- [x] Partial and final words stream to a debug window with timestamps
-- [x] Latency harness (median and slowest 5 percent)
-- [x] Deterministic replay test using recorded fixtures
+- [x] Real recognizer in the Engine child process, supervised
+- [x] Real microphone capture through the preload bridge
+- [x] Real hold-to-talk hotkey
+- [x] Real injector with clipboard save and restore
+- [x] Minimal tray and `npm run diagnose` with a real self-test
+- [x] End-to-end dictation evidence in three apps
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer implementing Phase 2 (Ears) of the dictation tool.
+ROLE: You are a senior staff engineer implementing Phase 2 (Thin Slice) of TalkLock. The goal is the smallest vertical slice that really works end to end on this laptop.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 3 (architecture), section 4 (contracts), section 6 "Phase 2: Ears" and section 7 (test strategy). Use the Phase 0 spike reports and /docs/decision-log.md for the chosen recognizer and the S2 and S3 results. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 1, 3, 4, 5, 6 and 10 "Phase 2". Use the Phase 1 decision record in docs/decision-log.md and docs/evidence/PHASE-1/. Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 1 is PASSED in the tracker in @todo.md and CI is green. If not, stop and report.
+PRECONDITION: Phase 1 is PASSED in the tracker in @todo.md and the decision record is signed by the user.
 
-GOAL: Implement Phase 2 completely: real microphone to live recognized text, through the Engine process, with latency measured.
+GOAL: Implement Phase 2 completely: hold the chosen hotkey, speak, release, and the real recognized text is pasted at the cursor in the app that had focus.
 
 TASKS:
-1. Implement the hidden audio renderer: getUserMedia plus an AudioWorklet that downsamples to 16 kHz mono and sends frames to the main process. Handle the OS permission flow found in spike S3.
-2. Implement the Engine process as a Node child process hosting the recognizer chosen in Phase 0 through the Recognizer contract. Add a supervisor in the main process that detects crashes and health-check failures and restarts the Engine without restarting the app.
-3. Stream partial and final Hypothesis events from the Engine to a debug window in the app, showing words with timestamps and the endpoint flag.
-4. Add a deterministic replay mode that feeds a recorded WAV from /fixtures through the real Engine so recognition can be tested without a microphone. Add automated tests that use it.
-5. Build a latency harness in /tools that logs key-press-equivalent start to first partial, and speech end to final, and prints the median and the slowest 5 percent over at least 30 runs.
-6. Keep the fakes from Phase 1 working so Phase 1 tests stay green.
+1. Engine child process hosting the recognizer chosen in Phase 1 through the Recognizer contract, with the chosen threads and below-normal priority, a supervisor that restarts it after a crash, and describe() implemented.
+2. Audio capture in a sandboxed hidden renderer using getUserMedia and an AudioWorklet that delivers 16 kHz mono frames through a minimal preload and contextBridge API. Open the microphone only while LISTENING.
+3. The real hotkey source for the chosen chord, with hold and release, using the library and settings proven in Phase 1.
+4. The real injector: capture the focused window at key press, re-check before pasting, save the clipboard, paste, wait for the target to read it, restore the clipboard, and return 'pasted', 'typed', 'clipboard-only' or 'refused'. Refuse elevated windows with a clear message.
+5. A minimal tray icon and a state indicator. State changes come only from real events, never from timers.
+6. `npm run diagnose`: print every active implementation and run a self-test that transcribes a bundled test clip with the real model and prints the text.
+7. Behavior for this phase: paste the final text on key release. Streaming comes in Phase 3.
+8. Write an end-to-end checklist for the user covering Notepad, VS Code and a browser message box.
 
-CONSTRAINTS:
-- Audio frames are 16 kHz mono and follow the AudioFrame contract. Do not change contracts.
-- The audio callback or worklet must only push frames; no heavy work there.
-- No hotkey, paste, word list or punctuation logic yet.
+CONSTRAINTS: No fakes in the production path (tools/check-no-fakes must pass and the app must refuse to start with a fake). New renderer code must not use nodeIntegration or disable contextIsolation. No network at runtime. Honor R3 to R15.
 
-VERIFY (exit gate):
-- The user dictates three sentences and sees correct live text in the debug window (mark WAITING ON USER if you cannot test with a real mic, and provide the exact steps).
-- Latency numbers are recorded in /docs with median and slowest 5 percent.
-- Killing the Engine process mid-session recovers without restarting the app (automated test or documented manual test).
-- All earlier tests are still green.
+GATE (evidence files required): diagnose output showing real implementations and the real self-test transcript; end-to-end dictation in Notepad, VS Code and a browser message box (WAITING ON USER for the human run, with exact steps); clipboard preserved in a repeat test; the Windows CI job and check-no-fakes green.
 
 FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 3.
 ```
 
 ---
 
-## Phase 3: Hands
+## Phase 3: Live Flow (M2)
 
-**One-line memory:** your words land at your cursor in the apps you use.
+**Memory line:** it types while you talk.
 
-Checklist:
-- [x] Hotkey service: hold, double-tap hands-free, tap or Esc to stop, long pause to stop
-- [x] Injector: capture target, re-check focus, paste, restore clipboard after the target reads it
-- [x] Per-OS adapters behind the contracts
-- [x] Configurable shortcut with conflict detection
-- [x] Paste matrix passes on the primary OS
-- [x] 50-run clipboard safety test
+- [ ] Streaming partials and the stable-word rule
+- [ ] Incremental insertion method proven safe
+- [ ] Endpointing, hands-free mode, Esc and long-pause stop
+- [ ] Safe "scratch that"
+- [ ] Latency measured per the specification
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer implementing Phase 3 (Hands) of the dictation tool.
+ROLE: You are a senior staff engineer implementing Phase 3 (Live Flow) of TalkLock.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 2 (hotkey, paste and overlay rows), section 3, section 4 (HotkeySource and Injector contracts), section 6 "Phase 3: Hands", section 7 and section 8 (risks). Use Phase 0 spikes S4, S5, S6 and S7 and /docs/decision-log.md. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 4 (state machine), 5, 6 and 10 "Phase 3", and the latency definitions in the R&D Benchmark Specification. Use the Phase 1 decision record. Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 2 is PASSED in the tracker in @todo.md. If not, stop and report.
+PRECONDITION: Phase 2 is PASSED in the tracker in @todo.md.
 
-GOAL: Implement Phase 3 completely: hold-to-talk and hands-free dictation that pastes recognized text at the user's cursor, safely.
+GOAL: Implement Phase 3 completely: words appear at the cursor while the user is still speaking, without duplicates, drops or wrong-window typing.
 
 TASKS:
-1. Implement the real HotkeySource in packages/platform using uiohook-napi (or the fallback adopted in Phase 0): hold to talk, double-tap to latch hands-free, tap or Esc to stop hands-free, and a long pause (configurable) to stop hands-free. Reuse the Phase 1 state machine; do not duplicate its logic.
-2. Implement the Injector: capture the focused window at key press using the library chosen in S7; before pasting, re-check that the same window still has focus; paste via clipboard plus the simulated paste keystroke; restore the user's clipboard only after the target app has had time to read it (use the settle behavior proven in S5). If focus changed, do not paste: hold the text and surface it for the pill. Return 'pasted', 'typed', 'clipboard-only' or 'refused' per the contract.
-3. Implement per-OS adapters behind the contracts for the primary OS decided in Phase 0. Other OSes get stubs that fail with a clear message.
-4. Make the shortcut configurable, validate it against the config schema, and warn about known conflicts (for example Alt + Space on Windows).
-5. Add the 'scratch that' voice command hook only as a placeholder event; its logic belongs to Phase 4.
-6. Write the paste-matrix checklist (/docs/paste-matrix.md) covering the apps from spike S5 and run it. Write and run the 50-run clipboard safety test.
+1. Stream partial and final hypotheses from the Engine to the main process.
+2. Implement the stable-word rule in packages/core: release a word after two consecutive updates agree; the final update releases the rest. Unit-test it with scripted sequences, including a flickering word that never stabilizes.
+3. Implement incremental insertion using the method Phase 1 proved safe (for example batches of newly stable words at a measured minimum interval). Re-check the focused window before every insertion. Never leave the clipboard changed afterwards.
+4. Implement endpointing, hands-free mode (double-tap latches, tap or Esc stops, a configurable long pause stops), and a safe 'scratch that' that only removes what this session inserted and only when the focus is unchanged; otherwise refuse with a notice.
+5. Add the latency instrumentation from the specification (t0 to t4) and report median and slowest 5 percent over at least 30 utterances.
 
-CONSTRAINTS:
-- Never type into a window other than the one captured at key press.
-- Never leave the clipboard changed after a paste run.
-- Respect the plan's limits: elevated windows, Wayland and password fields may refuse; handle them with the documented fallback and a clear message.
-- No word list, punctuation or stability logic yet (Phase 4).
+CONSTRAINTS: Reuse the existing session state machine. Do not add word-list, punctuation or hotword logic (Phase 4). No timers driving state. Honor R3 to R15.
 
-VERIFY (exit gate):
-- The paste matrix from S5 passes on the primary OS, with results written in /docs/paste-matrix.md (mark WAITING ON USER for steps that need a human).
-- 50 consecutive runs never lose or corrupt the clipboard.
-- A test proves wrong-window typing never happens when focus changes mid-session.
-- All earlier tests are still green.
+GATE (evidence files required): latency report that meets section 6 of the plan, or an explicit written miss with measurements; a 3-minute continuous dictation with no duplicated or dropped words; a focus-change test proving no wrong-window insertion; clipboard safety repeat test; all earlier tests green on Windows CI.
 
 FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 4.
 ```
 
 ---
 
-## Phase 4: Judgment
+## Phase 4: Judgment (M3)
 
-**One-line memory:** the text is clean, stable and learns your words.
+**Memory line:** clean text that learns your words.
 
-Checklist:
-- [x] Stability rule (release a word after two consecutive updates agree)
-- [x] Personal word list and sound-alike matcher
-- [x] Spell mode and "scratch that"
-- [x] Rule-based punctuation
-- [x] Confidence marking only if scores exist
-- [x] Conformance suite and accuracy report
+- [ ] Personal word list and sound-alike matcher
+- [ ] Spell mode and deterministic corrections
+- [ ] Punctuation (native or rules, per Phase 1)
+- [ ] Hotwords if Phase 1 proved them
+- [ ] Conformance suite and accuracy report
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer implementing Phase 4 (Judgment) of the dictation tool. This phase is pure TypeScript logic with heavy testing.
+ROLE: You are a senior staff engineer implementing Phase 4 (Judgment) of TalkLock. This phase is mostly pure TypeScript logic with heavy testing.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 0 (pure core rule), section 4 (TextStage and Segment contracts), section 6 "Phase 4: Judgment" and section 7. Use /docs/spikes and /docs/decision-log.md to learn whether the recognizer exposes per-word scores. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 2 (D6 to D8), 4 (TextStage and Segment), 7 and 10 "Phase 4". Use the Phase 1 decision record for the punctuation choice and the hotword and confidence findings. Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 3 is PASSED in the tracker in @todo.md. If not, stop and report.
+PRECONDITION: Phase 3 is PASSED in the tracker in @todo.md.
 
-GOAL: Implement Phase 4 completely: the text pipeline that turns recognizer hypotheses into clean, stable, personalized text.
+GOAL: Implement Phase 4 completely: clean, personalized text that does not rewrite correct words.
 
 TASKS:
-1. Implement the stability rule in packages/core: a word is released only after two consecutive updates agree on it; the final update releases the rest. Unit-test it with scripted hypothesis sequences, including a word that flickers and never stabilizes.
-2. Implement the personal word list (JSON in the app data folder, editable, versioned) and the sound-alike matcher (edit distance plus phonetic codes). Apply it as the 'repaired' tier. Add a minimum-similarity threshold and tests that prove it does not rewrite correct words.
-3. Implement spell mode ('spell' then letters assemble one word exactly) and the 'scratch that' command (remove the last released segment and make the injector undo the last paste only if Phase 3 supports it; otherwise record it as a backlog item).
-4. Implement rule-based punctuation: capital after a full stop, comma at a medium pause, full stop at a long pause. Make pause lengths configurable.
-5. Implement confidence marking ONLY if Phase 0 proved the recognizer exposes usable per-word scores; otherwise leave it disabled and log that. If implemented, calibrate with a small logistic model on the user's own corrected data and report how often marked words are really wrong versus unmarked words.
-6. Build the conformance suite: recorded clips in /fixtures with expected text, run through the whole text pipeline on every change. Write an accuracy report comparing raw recognizer output with pipeline output on the user's own clips.
+1. Personal word list (JSON in the app data folder, editable, versioned) and a sound-alike matcher (edit distance plus phonetic codes) with a conservative minimum similarity. Unit-test that it does not rewrite correct common words.
+2. Spell mode (say 'spell' then letters to assemble a word exactly) and deterministic replacement rules.
+3. Punctuation: use the native output if Phase 1 showed it beats the rule baseline on the punctuated references; otherwise implement the rules (capital after a full stop, comma at a medium pause, full stop at a long pause, configurable lengths).
+4. Wire hotwords through the Engine only if Phase 1 proved them (control versus hotword, no false insertions). Otherwise skip and log it.
+5. Build the conformance suite from recorded recognizer outputs stored as text (no audio committed) with expected final text. Run it on every change.
+6. Produce an accuracy report on the held-out set: raw recognizer output versus pipeline output, with real numbers and error breakdown.
 
-CONSTRAINTS:
-- packages/core must stay free of Electron and native imports.
-- The pipeline must work with every optional slot off.
-- No LLM, and no network.
+CONSTRAINTS: packages/core must not import Electron or native modules. The pipeline must work with all optional slots off. No LLM, and no network. Honor R3 to R15.
 
-VERIFY (exit gate):
-- The conformance suite passes.
-- The accuracy report on the user's own voice exists and compares raw versus pipeline output with real numbers (mark WAITING ON USER if recordings are missing, and provide the recording steps).
-- Zero wrong word-list substitutions on the control clips.
-- All earlier tests are still green.
+GATE (evidence files required): conformance suite output (green); accuracy report with real numbers; zero wrong word-list substitutions on the control sentences; all earlier tests green on Windows CI.
 
 FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 5.
 ```
 
 ---
 
-## Phase 5: Presence
+## Phase 5: Safe and Light (M4)
 
-**One-line memory:** it looks and feels like a real tool.
+**Memory line:** friendly to Windows and to you.
 
-Checklist:
-- [x] Floating pill with idle, listening, hands-free and summary states
-- [x] Tray menu
-- [x] Settings window (shortcut, microphone, model, word list editor)
-- [x] History window
-- [x] Correction flow redesigned for reality
-- [x] Autostart option and first-run setup
+- [ ] Hardening table complete, old windows retrofitted
+- [ ] Resource rules applied (threads, priority, idle unload, power profiles)
+- [ ] Soak, network-off, clipboard and microphone lifecycle tests
+- [ ] Windows Defender scan evidence
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer and product-minded UI engineer implementing Phase 5 (Presence) of the dictation tool, using React.
+ROLE: You are a senior staff engineer and security-minded reviewer implementing Phase 5 (Safe and Light) of TalkLock.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 2 (UI and overlay rows), section 6 "Phase 5: Presence", and especially the correction-flow note: a real tool cannot style text inside other apps. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 1 (infrastructure contract), 5 (security and safety guardrails), 6 (performance budget) and 10 "Phase 5". Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 4 is PASSED in the tracker in @todo.md. If not, stop and report.
+PRECONDITION: Phase 4 is PASSED in the tracker in @todo.md.
 
-GOAL: Implement Phase 5 completely: the interface that makes the working pipeline feel like a finished desktop tool.
+GOAL: Implement Phase 5 completely so the tool is demonstrably safe, private and light on this laptop.
 
 TASKS:
-1. Floating pill (React, non-focusable, shown without activating): idle, listening, hands-free badge, and a short summary of what was typed. Subscribe to the session state machine; do not duplicate its logic.
-2. Tray menu: start or stop hands-free, open settings, open history, quit.
-3. Settings window: shortcut (with conflict warnings), microphone choice, model choice, long-pause length, optional-slot switches (all default off), and a word list editor (add, edit, remove, import and export JSON).
-4. History window: recent dictations with timestamps, with doubtful words shown (if confidence marking exists). Tapping a doubtful word offers alternatives and teaches the word list for next time. Replacing text already pasted (undo and re-paste) is a spike only: build it behind a flag if it works reliably, otherwise log it as backlog. Do not promise it.
-5. First-run setup: explain permissions, request microphone access, check hotkey permission on macOS, download the chosen model once with progress and checksum verification, then confirm everything works with a test dictation.
-6. Autostart option, and a one-click way to delete local data (history, word list, voiceprint if present).
-7. Keep the interface keyboard-accessible, readable at default OS scaling, and respectful of reduced-motion settings.
+1. Complete every row of the security table in section 5: contextIsolation on, nodeIntegration off and sandbox on for all windows (retrofit the old ones), a single minimal preload API, an IPC allow-list with validated payloads and sender checks, a strict Content Security Policy, blocked new windows and navigation, microphone permission only for the audio window. Check the current Electron security guidance first.
+2. Keyboard hook discipline: act only on the configured hotkey and Esc; never store, log or transmit other keys. Add a test that the hook module has no persistence or network imports.
+3. Resource rules: 2 recognizer threads by default, below-normal priority, idle unload after a configurable time, power profiles (smaller model on battery, larger when plugged in) if Phase 1 data supports them, and a memory ceiling with a clear failure message.
+4. Prove: microphone closed when not LISTENING; clipboard safety over 50 runs; no network traffic at runtime (run with the network disabled); no audio on disk; delete-all works.
+5. Soak test: 60 minutes of continuous use with CPU, RAM and dropped-frame logging, on both power modes.
+6. Supply chain: npm audit in CI, exact versions, a short review note on the two native modules.
+7. Scan the built app with Windows Defender and record the result. Never weaken security to avoid a warning.
 
-CONSTRAINTS:
-- No new recognition or text-logic features. The UI only displays and configures what exists.
-- No network except the explicit model download in first-run setup.
-- Settings changes must go through the single config schema and be validated.
+CONSTRAINTS: Do not add user features. Never disable antivirus or security settings and never require admin rights. Honor R3 to R15.
 
-VERIFY (exit gate):
-- A new user can install, grant permissions, dictate and fix a word using only the screens, without a terminal (document the walkthrough in /docs/first-run-walkthrough.md; mark WAITING ON USER for steps that need a human).
-- The word list persists across restarts, and deleting local data really removes it.
-- All earlier tests are still green, plus tests for the settings validation.
+GATE (evidence files required): one proof file per row of section 5; performance results meeting section 6 on battery and plugged in (or an explicit written miss); the 60-minute soak log; the Defender scan result; all earlier tests green on Windows CI.
 
-FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 6a.
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 6.
 ```
 
 ---
 
-## Phase 6a: Focus, noise cleaner
+## Phase 6: Presence (M5)
 
-**One-line memory:** the cleaner stays on only if it measurably helps.
+**Memory line:** it feels like a finished tool.
 
-Checklist:
-- [x] Cleaner implemented as a Slot behind a switch (default off)
-- [x] A/B test on noisy recordings
-- [x] Latency timer and kill switch
-- [x] Decision recorded
+- [ ] Floating pill, tray menu
+- [ ] Settings window
+- [ ] History window with teach-the-word-list
+- [ ] First-run setup with real download and checksum
+- [ ] Autostart and delete-all
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer implementing Phase 6a (noise cleaner) of the dictation tool. This is an optional slot that must earn its place with measurements.
+ROLE: You are a senior staff engineer and product-minded UI engineer implementing Phase 6 (Presence) of TalkLock with React.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 0 (optional slots rule), section 2 (models), section 4 (Slot contract) and section 6 "Phase 6: Focus", item 6a. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 2 (D12), 5 and 10 "Phase 6". Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 5 is PASSED in the tracker in @todo.md. If not, stop and report.
+PRECONDITION: Phase 5 is PASSED in the tracker in @todo.md.
 
-GOAL: Implement and evaluate the noise cleaner slot, and keep it enabled only if the data supports it.
+GOAL: Implement Phase 6 completely: the interface that makes the working pipeline pleasant to use every day.
 
 TASKS:
-1. First verify, do not assume, that the small denoiser (for example GTCRN) can be run from the Node API of sherpa-onnx in the Engine process. Record the result. If it cannot, evaluate the plan's fallback (spectral gating in TypeScript) and record that.
-2. Implement the cleaner as a Slot (contract in section 4) in packages/engine, behind a config switch that defaults to off, with a latency timer and a one-click kill switch in settings.
-3. Create a noisy test set: the user's own sentences recorded with a fan, keyboard clicks, and background chatter (provide the recording script and steps; mark WAITING ON USER if recordings are missing).
-4. Run an A/B comparison, cleaner off versus on, through the conformance pipeline. Report word error rate and added latency for each, with real numbers.
-5. Decide: enable by default only if word error drops and added latency stays within the target the user approved. Otherwise leave it off and document why.
+1. Floating pill (React, non-focusable, shown without activating): idle, listening, hands-free badge, and a short summary of what was typed. Subscribe to the real session state; never duplicate its logic.
+2. Tray menu: start or stop hands-free, settings, history, quit.
+3. Settings: shortcut (with conflict warnings), microphone, model and profile choice, pause length, optional-slot switches (default off), and a word list editor with import and export.
+4. History window: recent dictations with timestamps (optional, can be turned off). Show doubtful words only if confidence data exists. Tapping a word offers alternatives and teaches the word list. Replacing text already pasted is out of scope unless it is proven reliable; log it to the backlog otherwise.
+5. First-run setup: explain permissions, request microphone access, download the chosen model with a REAL download, progress and REAL SHA-256 verification (refuse on mismatch), then run a test dictation.
+6. Autostart option and one-click delete-all (history, word list, voiceprint if present).
+7. Keyboard accessible, readable at default Windows scaling, reduced-motion friendly.
 
-CONSTRAINTS:
-- All earlier tests must still pass with the slot off.
-- Never change the audio contract. The slot takes and returns AudioFrame.
+CONSTRAINTS: No new recognition logic. The only network use is the explicit model download. All settings go through the single validated config schema. New windows follow the hardened pattern from Phase 5. Honor R3 to R15.
 
-VERIFY (exit gate):
-- The A/B report exists with measured numbers and a recorded decision in /docs/decision-log.md.
-- The app passes every earlier test with the slot off, and the slot's own tests pass with it on.
+GATE (evidence files required): a first-run walkthrough on a fresh profile with screenshots (WAITING ON USER for the human run); word list persists across restart and delete-all really removes data (tests); a test that a tampered download is rejected; all earlier tests green on Windows CI.
 
-FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 6b.
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 7a.
 ```
 
 ---
 
-## Phase 6b: Focus, voice lock
+## Phase 7a: Voice detection and endpoint tuning
 
-**One-line memory:** it listens only to you, with error rates you can see.
-
-Checklist:
-- [x] Speaker-embedding access verified from Node
-- [x] Enrollment flow from several clean sentences
-- [x] Per-segment matching with first words held back while verifying
-- [x] Cut-off tuned on genuine and other-voice clips
-- [x] One-click voiceprint delete and kill switch
-- [x] Decision recorded
+**Memory line:** silence never becomes words.
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer implementing Phase 6b (voice lock) of the dictation tool. This is an optional slot that must earn its place with measurements. The voiceprint is biometric data and must be handled with care.
+ROLE: You are a senior staff engineer implementing Phase 7a (voice detection and endpoint tuning) of TalkLock. This is a gated optional improvement.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 0, section 2 (models), section 4 (Slot contract), section 6 "Phase 6: Focus" item 6b, section 8 and section 9. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 2 (D9), 6, 7 and 10 "Phase 7". Use the silence and nuisance results from Phase 1. Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 6a is PASSED in the tracker in @todo.md (or explicitly recorded as decided-off). If not, stop and report.
+PRECONDITION: Phase 6 is PASSED in the tracker in @todo.md.
 
-GOAL: Implement and evaluate voice lock so the tool listens only to the enrolled user, and enable it only if the measured error rates meet the targets the user set.
+GOAL: Reduce false text and cut-off words using a tuned speech gate and endpoint settings, only if it measurably helps.
 
 TASKS:
-1. Verify, do not assume, that a speaker-embedding model (for example a WeSpeaker or TitaNet ONNX model) can be run from Node through sherpa-onnx. Record the result, model size and speed.
-2. Implement the enrollment flow: record several clean sentences (long enough; remember enrollment under about one second degrades quality), compute the voiceprint, store it locally only, and provide one-click deletion.
-3. Implement the Slot: compare each speech segment with the voiceprint, drop segments that do not match before recognition, hold the first words back while verifying, and add a session lock after the first match. Add a latency timer and a kill switch.
-4. Build evaluation clips: genuine clips of the user (normal voice, quiet, tired, different mic distance) and other-voice clips (other people, TV or video speech, overlapped speech). Provide the recording script; mark WAITING ON USER if clips are missing.
-5. Tune the cut-off on these clips. Report the false-reject rate for the user's own voice and the false-accept rate for other voices, with real numbers. Document that overlapping speech remains the hard case.
-6. Decide: enable only if both rates meet the user's pre-agreed targets (the plan suggests 95 percent or better as a starting point, to be confirmed by the user). Otherwise leave it off and document why.
+1. Verify the voice-detection model available through the pinned sherpa-onnx-node (for example Silero VAD) loads in the Engine process; record its licence and speed.
+2. Implement it as a Slot behind a switch with a latency timer and a kill switch. Tune endpoint rules against the silence and nuisance set and the user's pause habits.
+3. Re-run the silence suite (including the 10-minute room-tone clip) and the dictation sets with the slot off and on. Report inserted words, cut-off words, WER and added latency with real numbers.
+4. Adopt by default only if inserted words drop and WER and latency stay within section 6. Otherwise leave it off and log why.
 
-CONSTRAINTS:
-- The voiceprint never leaves the machine and is never committed to git or logged.
-- The cut-off is model-specific; never copy a threshold from another model or project.
-- All earlier tests must still pass with the slot off.
+CONSTRAINTS: All earlier tests must pass with the slot off. Honor R3 to R15.
 
-VERIFY (exit gate):
-- The evaluation report exists with false-reject and false-accept numbers and a recorded decision.
-- Deleting the voiceprint really removes it (test).
-- The app passes every earlier test with the slot off.
+GATE (evidence files required): on versus off report with numbers and a logged decision; earlier tests green.
 
-FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 6c.
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 7b.
 ```
 
 ---
 
-## Phase 6c: Focus, punctuation model
+## Phase 7b: Second pass
 
-**One-line memory:** the model replaces the rules only if it beats them.
-
-Checklist:
-- [x] Punctuation model access verified from Node
-- [x] Slot behind a switch (default off)
-- [x] Head-to-head test versus rule-based punctuation
-- [x] Decision recorded
+**Memory line:** a stronger look at each finished sentence, only if the CPU can afford it.
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer implementing Phase 6c (punctuation model) of the dictation tool. This is an optional slot that must earn its place with measurements.
+ROLE: You are a senior staff engineer implementing Phase 7b (second pass) of TalkLock. This is a gated optional improvement.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 0, section 2 (models), section 4, and section 6 "Phase 6: Focus" item 6c. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 1, 2 (D9), 6, 7 and 10 "Phase 7". Use the Phase 1 results for candidates D1 and E. Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phase 6b is PASSED in the tracker in @todo.md (or explicitly recorded as decided-off). If not, stop and report.
+PRECONDITION: Phase 7a is PASSED or recorded as decided-off in the tracker in @todo.md.
 
-GOAL: Implement and evaluate the punctuation and casing model, and enable it only if it beats the Phase 4 rule-based punctuation on the user's dictation.
+GOAL: Decide with data whether re-decoding each finished utterance with a stronger offline model improves accuracy enough to justify the extra CPU, memory and delay on this laptop.
 
 TASKS:
-1. Verify, do not assume, that the English punctuation and casing model (for example the sherpa-onnx online punctuation model) can be run from Node. Record the result, model size, license and speed.
-2. Implement it as a stage behind a config switch that defaults to off, with a latency timer and a kill switch. It must slot into the existing text pipeline without changing the TextStage contract.
-3. Build a punctuation test set from the user's own dictation with the correct punctuation and casing written by hand. Provide the steps; mark WAITING ON USER if the set is missing.
-4. Compare rules versus model on that set with real numbers (for example precision and recall for commas and full stops, and casing errors), plus added latency.
-5. Decide: enable by default only if the model clearly beats the rules within the latency target. Otherwise keep the rules and document why.
+1. Prototype the second pass in the Engine process with a bounded audio buffer. Run it only after the endpoint, never concurrently with the live pass, and never beyond the memory ceiling.
+2. Define how a correction is applied: replace only words in the not-yet-inserted tail, or show the improved text in history only. Never rewrite text already pasted without a proven safe method.
+3. Measure on the held-out set: WER and term accuracy for live only versus live plus second pass; added latency; CPU and RAM peaks on battery and plugged in.
+4. Adopt only if the gain is clear and section 6 still holds. Otherwise leave it off and log why.
 
-CONSTRAINTS:
-- The model adds punctuation and casing only; it must never change the words.
-- Add a test that proves the word sequence is unchanged by this stage.
-- All earlier tests must still pass with the slot off.
+CONSTRAINTS: Optional slot behind a switch with a kill switch. Earlier tests pass with it off. Honor R3 to R15.
 
-VERIFY (exit gate):
-- The comparison report exists with measured numbers and a recorded decision.
-- The word-sequence-unchanged test passes.
-- All earlier tests still pass with the slot off.
+GATE (evidence files required): comparison report with numbers and a logged decision.
 
-FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 7.
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 7c.
 ```
 
 ---
 
-## Phase 7: Ship
+## Phase 7c: Noise cleaner
 
-**One-line memory:** installable by you, reproducible by anyone, shown to the world.
-
-Checklist:
-- [ ] Packaged builds via electron-builder, built by GitHub Actions
-- [ ] One-hour soak test
-- [ ] Privacy review
-- [ ] README, benchmark report, decision log polished
-- [ ] Demo recording script
-- [ ] Static demo site
-- [ ] Release published
+**Memory line:** the cleaner stays on only if it measurably helps.
 
 ### Prompt
 
 ```text
-ROLE: You are a senior staff engineer and release engineer implementing Phase 7 (Ship) of the dictation tool.
+ROLE: You are a senior staff engineer implementing Phase 7c (noise cleaner) of TalkLock. This is a gated optional improvement.
 
-SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on section 6 "Phase 7: Ship", section 7 (test strategy), section 8 (risks) and section 9. Follow the Operating Rules and Finish Protocol in @todo.md.
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 2 (D9), 4 (Slot contract), 6 and 10 "Phase 7". Follow the Operating Rules and Finish Protocol in @todo.md.
 
-PRECONDITION: Phases 0 to 5 are PASSED and Phases 6a, 6b and 6c are each PASSED or explicitly recorded as decided-off in the tracker in @todo.md. If not, stop and report.
+PRECONDITION: Phase 7b is PASSED or recorded as decided-off in the tracker in @todo.md.
 
-GOAL: Implement Phase 7 completely: a clean machine can install the build and dictate, the documentation exists, and the demo site is live.
+GOAL: Add a noise cleaner slot and keep it enabled only if recognition on noisy speech improves.
 
 TASKS:
-1. Packaging: configure electron-builder and a GitHub Actions workflow that builds the app for the primary OS first, and other OSes if feasible. Verify the native modules load in the packaged build. Document the unsigned-build warnings (Windows SmartScreen, macOS Gatekeeper) and how to click past them once, and how to run from source instead.
-2. Soak test: a one-hour continuous-use script and checklist that watches memory, CPU, Engine restarts and clipboard integrity. Run what can be automated; mark WAITING ON USER for the human parts.
-3. Privacy review: confirm no network calls at runtime other than the explicit model download (add a test or a documented network capture), no telemetry, local-only voiceprint and word list, working delete-all-data.
-4. Documentation: README (what it is, install, first run, shortcuts, limits), a benchmark report with every real number gathered in earlier phases, the decision log tidied, and a clear known-limits section copied honestly from section 9 of the plan.
-5. Demo: write a short demo recording script and shot list (do not invent a recording).
-6. Static demo site: create /site with the interactive workflow demo pages the user provides (ask the user to place them in /site if they are missing; do not invent them), plain static files, ready for any free static host. Note the file-size limit risk for any in-browser model and keep the browser dictation demo out of scope unless explicitly requested.
-7. Release: prepare a tagged release with the build artifacts and checksums, and release notes.
+1. Verify, do not assume, that a small denoiser (for example GTCRN) can run through the pinned sherpa-onnx-node in the Engine process. If not, evaluate a simple spectral-gating fallback and record both outcomes.
+2. Implement it as a Slot behind a switch, default off, with a latency timer and a kill switch.
+3. Use the noisy sets (synthetic 20, 10 and 5 dB mixes and the real fan session). Report WER and added latency with the slot off and on.
+4. Enable by default only if WER on noisy speech drops and WER on clean speech does not rise, within section 6.
 
-CONSTRAINTS:
-- Do not claim numbers that were not measured in earlier phases.
-- Do not add features. Fixes for gate failures only.
-- Never commit models, voice recordings, voiceprints or secrets.
+CONSTRAINTS: Never change the audio contract. Earlier tests pass with the slot off. Honor R3 to R15.
 
-VERIFY (exit gate):
-- A clean machine (or clean user profile) can install the build and dictate (mark WAITING ON USER for the human test and provide exact steps).
-- README, benchmark report, decision log and demo script exist and match reality.
-- The static site is ready to deploy and the release is prepared.
-- The full test suite is green.
+GATE (evidence files required): A/B report with numbers and a logged decision.
+
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 7d.
+```
+
+---
+
+## Phase 7d: Voice lock
+
+**Memory line:** listen only to you, with error rates you can see.
+
+### Prompt
+
+```text
+ROLE: You are a senior staff engineer implementing Phase 7d (voice lock) of TalkLock. This is a gated optional improvement. A voiceprint is biometric data and must be handled with care.
+
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 2 (D9), 4, 5, 6 and 10 "Phase 7". Follow the Operating Rules and Finish Protocol in @todo.md.
+
+PRECONDITION: Phase 7c is PASSED or recorded as decided-off in the tracker in @todo.md.
+
+GOAL: Add voice lock so the tool ignores other voices, and enable it only if measured error rates meet the targets the user confirms.
+
+TASKS:
+1. Verify, do not assume, that a speaker-embedding model (for example WeSpeaker or TitaNet through sherpa-onnx) runs in Node on this CPU. Record model size, licence and speed. Also record whether an isolation model that removes other voices is feasible; treat it as an experiment.
+2. Implement enrollment from several clean sentences (very short enrollment degrades quality), store the voiceprint locally only, and provide one-click deletion.
+3. Implement the Slot: compare each speech segment with the voiceprint, drop non-matching segments before recognition, hold the first words back while verifying, and keep a session lock after the first match. Add a latency timer and a kill switch.
+4. Record evaluation clips: your normal, quiet and tired voice, different microphone distances, and other people, TV or video speech, and overlapped speech. Provide the recording script and mark WAITING ON USER for the human part.
+5. Tune the cut-off on these clips (cut-offs are model-specific; never copy another project's). Report false-reject and false-accept rates with real numbers. State plainly that overlapping speech remains the hard case.
+6. Enable by default only if both rates meet the user's targets (the plan suggests 95 percent or better as a starting point). Otherwise leave it off and log why.
+
+CONSTRAINTS: The voiceprint is never uploaded, logged or committed. Earlier tests pass with the slot off. Honor R3 to R15.
+
+GATE (evidence files required): false-reject and false-accept report and a logged decision; a test that deletion removes the voiceprint; earlier tests green.
+
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 7e.
+```
+
+---
+
+## Phase 7e: Confidence display
+
+**Memory line:** doubtful words are shown only where it is honest to show them.
+
+### Prompt
+
+```text
+ROLE: You are a senior staff engineer implementing Phase 7e (confidence display) of TalkLock. This is a gated optional improvement.
+
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 2 (D8, D12), 4 and 10 "Phase 7". Use the Phase 1 findings on whether per-token probabilities reach the Node result. Follow the Operating Rules and Finish Protocol in @todo.md.
+
+PRECONDITION: Phase 7d is PASSED or recorded as decided-off in the tracker in @todo.md.
+
+GOAL: Decide with data whether word-level doubt can be shown honestly in the history window, and implement it only if it can.
+
+TASKS:
+1. Confirm from the pinned package and a real run that per-token probabilities exist in the result, are finite and align with tokens. If not, record the result and stop with a logged no-go.
+2. Aggregate token scores into word scores (for example the lowest token probability in the word). Calibrate with a small model on the dev split and score how well it predicts wrong words on the held-out split (for example area under the ROC curve).
+3. If the score is clearly better than chance and stable, mark doubtful words in the history window only. Never claim a percentage of correctness; show 'unsure' with the measured precision from your evaluation.
+4. Tapping a doubtful word continues to teach the word list (Phase 6).
+
+CONSTRAINTS: Nothing is drawn inside other apps. No misleading numbers. Honor R3 to R15.
+
+GATE (evidence files required): probability inspection output, calibration report with numbers, a logged decision.
+
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 8.
+```
+
+---
+
+## Phase 8: Personalize
+
+**Memory line:** it gets better for you without risky training.
+
+### Prompt
+
+```text
+ROLE: You are a senior staff engineer implementing Phase 8 (Personalize) of TalkLock.
+
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 1 (R-I9), 7, 8 (fine-tuning and personalization policy) and 10 "Phase 8". Follow the Operating Rules and Finish Protocol in @todo.md.
+
+PRECONDITION: Phase 7e is PASSED or recorded as decided-off in the tracker in @todo.md.
+
+GOAL: Use the user's own corrections to improve results through safe means, and decide with data whether any fine-tuning is justified.
+
+TASKS:
+1. Capture the user's corrections from the history window into the word list and the hotword list, with review and one-click undo.
+2. With the user's consent, build a personal evaluation set from corrected history (text only by default; audio only if the user explicitly opts in, stored locally and gitignored).
+3. Run a recurring error analysis on the held-out and personal sets. Write docs/gap-analysis.md: which errors remain after the word list, hotwords and every adopted slot.
+4. Apply the fine-tuning gate from section 8: recommend a fine-tune only if a measured gap remains that cheaper steps cannot close. If recommended, write a plan that keeps training off this laptop, uses a small adapter first, requires explicit opt-in for any cloud use of the user's voice (public data such as Svarah is the alternative), requires export to a format sherpa-onnx loads, and requires passing the same laptop gates and beating the baseline on the held-out set. Do not run any training in this phase.
+
+CONSTRAINTS: No training on this machine. No audio upload. Honor R3 to R15.
+
+GATE (evidence files required): gap analysis with numbers and a written go or no-go decision.
+
+FINISH: Follow the Finish Protocol in @todo.md and stop. Do not start Phase 9.
+```
+
+---
+
+## Phase 9: Ship and Portfolio (M6)
+
+**Memory line:** installable by you, understandable by anyone.
+
+### Prompt
+
+```text
+ROLE: You are a senior staff engineer and release engineer implementing Phase 9 (Ship and Portfolio) of TalkLock.
+
+SOURCE OF TRUTH: Read @implementation-plan.md in full first. Focus on sections 9 (deployment policy), 10 "Phase 9", 11 and 13. Follow the Operating Rules and Finish Protocol in @todo.md.
+
+PRECONDITION: Phases 0 to 6 and 8 are PASSED, and each of 7a to 7e is PASSED or recorded as decided-off, in the tracker in @todo.md.
+
+GOAL: Implement Phase 9 completely: a clean user profile can install and dictate, the documentation matches reality, and the free public presence is ready.
+
+TASKS:
+1. Packaging: electron-builder configuration and a GitHub Actions workflow that builds the Windows installer. Verify the native modules load in the packaged build. Document the one-time SmartScreen warning for unsigned builds and the run-from-source alternative.
+2. Tagged release preparation with SHA-256 checksums and release notes.
+3. README: what it is, install, first run, shortcuts, the honest limits, and how to turn each optional slot on.
+4. Benchmark report containing every real number gathered in earlier phases, the final decision log, and the gap analysis, with links to the evidence files.
+5. Demo script and shot list (do not invent a recording).
+6. Static demo site: create /site with the interactive workflow demo pages the user provides (ask the user to place them there if missing; do not invent them), plain static files ready for any free static host. Keep in-browser dictation out of scope.
+7. A one-week daily-use log template that records time saved, crashes and paste success rate.
+
+CONSTRAINTS: Do not claim numbers that were not measured. Do not add features. Never commit models, recordings, voiceprints or secrets. Honor R3 to R15.
+
+GATE (evidence files required): a clean-profile install and dictation (WAITING ON USER for the human run, with exact steps); the full test suite green on Windows CI; the README, benchmark report, decision log and demo script exist and match reality; the site is ready to deploy; the release is prepared.
 
 FINISH: Follow the Finish Protocol in @todo.md. Then print a short project summary: what was built, what was measured, and what was deliberately left out. Stop.
 ```
@@ -555,17 +566,17 @@ FINISH: Follow the Finish Protocol in @todo.md. Then print a short project summa
 ### Resume a phase
 
 ```text
-Go to @todo.md and resume Phase N. Read @implementation-plan.md and the Phase N section of @todo.md. Inspect the repo and the Phase N checklist to find what is already done. Do not redo finished work. Finish the remaining tasks, run the exit gate, and follow the Finish Protocol.
+Go to @todo.md and resume Phase N. Read @implementation-plan.md and the Phase N section of @todo.md. Inspect the repo and the checklist to see what is really done, with evidence. Do not redo finished work. Finish the rest, run the gate, and follow the Finish Protocol.
 ```
 
 ### Re-verify a phase
 
 ```text
-Go to @todo.md and re-verify Phase N. Read @implementation-plan.md and the Phase N section of @todo.md. Do not change code. Re-run the tests and every exit-gate check, report real results, and update the tracker row only if the evidence changed.
+Go to @todo.md and re-verify Phase N. Read @implementation-plan.md and the Phase N section of @todo.md. Do not change code. Re-run the tests and every gate check, report real results, and update the tracker only if the evidence changed.
 ```
 
 ### Show status
 
 ```text
-Go to @todo.md and show status. Print the progress tracker, list everything marked WAITING ON USER with the exact steps and what to paste back, and state which phase prompt to run next.
+Go to @todo.md and show status. Print the tracker, list everything marked WAITING ON USER with exact steps and what to paste back, run `npm run diagnose` if it exists and report which implementations are real, and state which phase to run next.
 ```

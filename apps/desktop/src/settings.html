@@ -34,7 +34,7 @@
 
   <div class="section">
     <label for="shortcut">Global Shortcut</label>
-    <input type="text" id="shortcut" value="Alt+Space" />
+    <input type="text" id="shortcut" value="Ctrl+Space" />
     <div id="shortcut-warning" class="warning"></div>
 
     <label for="microphone">Microphone</label>
@@ -76,16 +76,14 @@
   </div>
 
   <script>
-    const { ipcRenderer } = require('electron');
-
     let currentConfig = {};
     let wordList = [];
 
     async function loadData() {
-      currentConfig = await ipcRenderer.invoke('get-config');
-      wordList = await ipcRenderer.invoke('get-wordlist');
+      currentConfig = await window.talklockAPI.getConfig();
+      wordList = await window.talklockAPI.getWordList();
 
-      document.getElementById('shortcut').value = currentConfig.shortcut || 'Alt+Space';
+      document.getElementById('shortcut').value = currentConfig.shortcut || 'Ctrl+Space';
       document.getElementById('modelPath').value = currentConfig.modelPath || './models/streaming-zipformer';
       document.getElementById('handsFreeLongPauseMs').value = currentConfig.handsFreeLongPauseMs || 3000;
       document.getElementById('noiseCleanerEnabled').checked = !!currentConfig.noiseCleanerEnabled;
@@ -147,8 +145,8 @@
         autostart: document.getElementById('autostart').checked,
       };
 
-      const res = await ipcRenderer.invoke('save-config', newConfig);
-      await ipcRenderer.invoke('save-wordlist', wordList);
+      const res = await window.talklockAPI.saveConfig(newConfig);
+      await window.talklockAPI.saveWordList(wordList);
 
       if (res.success) {
         alert('Settings saved successfully!');
@@ -159,7 +157,7 @@
 
     document.getElementById('deleteDataBtn').addEventListener('click', async () => {
       if (confirm('Are you sure you want to delete all local data (history, word list, voiceprint, settings)? This cannot be undone.')) {
-        await ipcRenderer.invoke('delete-local-data');
+        await window.talklockAPI.deleteLocalData();
         alert('All local data deleted.');
         loadData();
       }

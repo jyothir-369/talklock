@@ -1,7 +1,7 @@
 import { Hypothesis, AudioFrame } from '@talklock/core';
-import { FakeRecognizer } from './fakes.js';
+import { SherpaRecognizer } from './sherpa.js';
 
-const recognizer = new FakeRecognizer();
+const recognizer = new SherpaRecognizer();
 
 recognizer.on('partial', (h: Hypothesis) => {
   if (process.send) {
