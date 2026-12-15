@@ -2,6 +2,7 @@ export interface AudioFrame {
   samples: Float32Array;
   sampleRate: 16000;
   tMs: number;
+  seq?: number;
 }
 
 export interface Word {
@@ -9,6 +10,10 @@ export interface Word {
   conf?: number;
   startMs: number;
   endMs: number;
+  /** Tier assigned by the matcher (word-list repair); punctuation preserves it. */
+  tier?: 'sure' | 'repaired' | 'unsure';
+  /** Original ASR-recognized text before word-list repair (audit trail). */
+  raw?: string;
 }
 
 export interface Hypothesis {
@@ -21,6 +26,13 @@ export interface Recognizer {
   push(frame: AudioFrame): void;
   on(event: 'partial' | 'final', cb: (h: Hypothesis) => void): void;
   stop(): void;
+  /**
+   * Async finalization for recognizers that need time to complete inference
+   * (e.g., Whisper). Resolves with the final Hypothesis when ready.
+   * Callers must await this before sending stop-complete.
+   * Optional: streaming recognizers (Sherpa) may omit this and use stop() synchronously.
+   */
+  stopAsync?(): Promise<Hypothesis>;
   describe(): { kind: string; model: string; version: string; threads: number };
 }
 

@@ -27,25 +27,18 @@ export class TextPipeline implements TextStage {
       return {
         ...w,
         text: match.text,
+        tier: match.tier,
+        raw: w.text,
       };
     });
 
     // 3. Apply punctuation, capitalization, spell mode, and scratch that rules
     const segments = applyPunctuationAndRules(repairedWords, ctx, this.punctuationConfig);
 
-    // Apply repair tier marking where word was modified
-    for (let i = 0; i < segments.length; i++) {
-      const originalRaw = segments[i].raw;
-      const processedTextWithoutPunct = segments[i].text.replace(/[,.!?]/g, '');
-      if (originalRaw.toLowerCase() !== processedTextWithoutPunct.toLowerCase()) {
-        for (const w of wordList) {
-          if (w.toLowerCase() === processedTextWithoutPunct.toLowerCase()) {
-            segments[i].tier = 'repaired';
-            break;
-          }
-        }
-      }
-    }
+    // Repair tier is set directly by repairWord in step 2 and preserved by
+    // punctuation via `tier` on the word (see contracts.ts). No re-derivation
+    // by text comparison here: punctuation/capitalization changes would
+    // otherwise manufacture false 'repaired' markings.
 
     return segments;
   }

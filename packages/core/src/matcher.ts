@@ -66,7 +66,11 @@ export function repairWord(word: string, wordList: string[], similarityThreshold
     }
   }
 
-  // If not in word list, check if any word list item is a very close sound-alike / edit distance match
+  // If not in word list, check if any word list item is a very close sound-alike / edit distance match.
+  // Guard against blind replacement: never rewrite a word that is already a
+  // plausible correct English word unless it is a close sound-alike of a
+  // word-list entry. Short words are excluded (edit distance is too coarse:
+  // e.g. 'code'/'coda'/'node' are all distance 1 from each other).
   let bestMatch: string | null = null;
   let bestScore = 0;
 
@@ -81,8 +85,15 @@ export function repairWord(word: string, wordList: string[], similarityThreshold
     const wPKey = phoneticKey(w);
     const phoneticMatch = pKey === wPKey;
 
-    // Weight phonetic match higher or require minimum similarity
-    if (similarity >= similarityThreshold || (phoneticMatch && similarity >= 0.5)) {
+    // Repair requires BOTH high orthographic similarity AND (a phonetic
+    // match OR a very small edit distance). A phonetic match alone at
+    // similarity >= 0.5 was previously admitted into candidates but then
+    // discarded by the >= similarityThreshold gate below, so the phonetic
+    // branch was dead code; it is now a real, bounded path.
+    const isCloseRepair =
+      (cleanWord.length >= 5 && similarity >= similarityThreshold && dist <= 2) ||
+      (phoneticMatch && similarity >= 0.75 && cleanWord.length >= 5);
+    if (isCloseRepair) {
       if (similarity > bestScore) {
         bestScore = similarity;
         bestMatch = w;
@@ -90,7 +101,7 @@ export function repairWord(word: string, wordList: string[], similarityThreshold
     }
   }
 
-  if (bestMatch && bestScore >= similarityThreshold) {
+  if (bestMatch) {
     return { text: bestMatch, tier: 'repaired' };
   }
 

@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "echo \"no lint configured yet\"",
     "diagnose": "node tools/diagnose.js",
+    "shootout": "node tools/model-shootout.js",
     "check-no-fakes": "node tools/check-no-fakes.js"
   },
   "devDependencies": {

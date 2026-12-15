@@ -28,17 +28,76 @@ contextBridge.exposeInMainWorld('talklockAPI', {
   sendAudioRendererReady: () => {
     ipcRenderer.send('audio-renderer-ready');
   },
-  sendAudioFrame: (frame: { sessionId: number; samples: number[]; sampleRate: number; tMs: number }) => {
+  sendAudioFrame: (frame: { sessionId: number; samples: number[]; sampleRate: number; tMs: number; seq: number }) => {
+    if (!frame || typeof frame !== 'object') {
+      console.error('[Preload] Invalid audio frame payload:', frame);
+      return;
+    }
+    if (frame.seq === undefined || typeof frame.seq !== 'number' || !Number.isInteger(frame.seq) || frame.seq <= 0) {
+      console.error('[Preload] Invalid audio frame sequence (must be positive integer):', frame.seq);
+      return;
+    }
+    if (typeof frame.sessionId !== 'number' || !Number.isInteger(frame.sessionId)) {
+      console.error('[Preload] Invalid audio frame sessionId:', frame.sessionId);
+      return;
+    }
+    if (!Array.isArray(frame.samples) || frame.samples.length === 0) {
+      console.error('[Preload] Invalid audio frame samples (must be non-empty array)');
+      return;
+    }
+    if (frame.sampleRate !== 16000) {
+      console.error('[Preload] Invalid audio frame sampleRate (must be 16000):', frame.sampleRate);
+      return;
+    }
     ipcRenderer.send('audio-frame', frame);
   },
-  sendMicrophoneReady: (data: { sessionId: number }) => {
+  sendMicrophoneReady: (data: { sessionId: number; microphoneDeviceId?: string | null; microphoneLabel?: string | null; sampleRate?: number }) => {
     ipcRenderer.send('microphone-ready', data);
   },
   sendMicrophoneStopped: (data: { sessionId: number; flushSuccess: boolean }) => {
     ipcRenderer.send('microphone-stopped', data);
   },
+  sendAudioRendererStopped: (data: { sessionId: number; success: boolean; flushSuccess: boolean }) => {
+    ipcRenderer.send('audio-renderer-stopped', data);
+  },
   sendMicrophoneError: (data: { sessionId: number; error: string }) => {
     ipcRenderer.send('microphone-error', data);
+  },
+  /**
+   * Send a session-correlated frame-diagnostics snapshot from the audio
+   * renderer to main. Validated fail-closed here (shape + bounded counters);
+   * main re-validates session correlation before storing. Malformed
+   * payloads are dropped, never forwarded.
+   */
+  sendMicrophoneFrameDiagnostics: (data: { sessionId: number; frameGaps: number; frameDuplicates: number; lastFrameSeq: number; framesReceived: number }) => {
+    const counters = [data?.frameGaps, data?.frameDuplicates, data?.lastFrameSeq, data?.framesReceived];
+    const validCounters = counters.every(
+      (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10000000
+    );
+    if (
+      !data ||
+      typeof data.sessionId !== 'number' ||
+      !Number.isInteger(data.sessionId) ||
+      !validCounters
+    ) {
+      console.error('[Preload] Dropping malformed microphone frame-diagnostics payload:', data);
+      return;
+    }
+    ipcRenderer.send('microphone-frame-diagnostics', data);
+  },
+  /**
+   * Read-only diagnostics API. Returns the main-process diagnostics object
+   * (including `microphoneDiagnostics`) or `null` if unavailable. Exposes
+   * no mutation capability.
+   */
+  getMicrophoneDiagnostics: async () => {
+    try {
+      const diagnostics = await ipcRenderer.invoke('get-diagnostics');
+      return diagnostics?.microphoneDiagnostics ?? null;
+    } catch (err) {
+      console.error('[Preload] Failed to fetch microphone diagnostics:', err);
+      return null;
+    }
   },
   onMicrophoneReady: (callback: (sessionId: number) => void) => {
     ipcRenderer.on('microphone-ready', (_, data) => callback(data?.sessionId ?? data));

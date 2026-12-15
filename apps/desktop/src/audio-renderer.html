@@ -11,19 +11,39 @@
     let node = null;
     let captureToken = 0;
     let activeSessionId = null;
+    let lastFrameSeq = 0;
+    let frameGaps = 0;
+    let frameDuplicates = 0;
+    let framesReceived = 0;
+    let currentMicDeviceId = null;
+    let currentMicLabel = null;
 
-    function cleanupMicrophone() {
+    async function cleanupMicrophone() {
+      let success = true;
       if (mediaStream) {
-        mediaStream.getTracks().forEach(track => track.stop());
+        try {
+          mediaStream.getTracks().forEach(track => {
+            try {
+              track.stop();
+            } catch (e) {
+              success = false;
+            }
+          });
+        } catch (e) {
+          success = false;
+        }
         mediaStream = null;
       }
       if (audioCtx) {
         try {
-          audioCtx.close();
-        } catch {}
+          await audioCtx.close();
+        } catch (e) {
+          success = false;
+        }
         audioCtx = null;
       }
       node = null;
+      return success;
     }
 
     // Signal audio-renderer readiness to main process
@@ -36,52 +56,112 @@
     window.talklockAPI.onStartCapture((sessionId) => {
       const token = ++captureToken;
       activeSessionId = sessionId;
+      // Per-session frame diagnostics: reset so reported gaps/duplicates
+      // describe this capture only, not earlier sessions.
+      lastFrameSeq = 0;
+      frameGaps = 0;
+      frameDuplicates = 0;
+      framesReceived = 0;
       if (mediaStream) return;
       try {
-        navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((stream) => {
+        // Disable browser DSP (AGC/NS/AEC): the streaming Zipformer was
+        // trained on raw-ish 16kHz PCM; Chromium's AGC pumping, noise
+        // suppression and echo cancellation distort phonemes (a prime
+        // suspect for severely wrong words). Constraints are advisory --
+        // the 16kHz AudioContext check below remains the hard gate, and
+        // resampling to 16kHz happens via the AudioContext, not here.
+        navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            channelCount: 1,
+          },
+          video: false
+        }).then(async (stream) => {
           if (token !== captureToken) {
             stream.getTracks().forEach(t => t.stop());
+            await cleanupMicrophone();
             return;
           }
           mediaStream = stream;
 
+          // Capture microphone identity
+          const audioTrack = stream.getAudioTracks()[0];
+          if (audioTrack) {
+            currentMicDeviceId = audioTrack.getSettings().deviceId || null;
+            currentMicLabel = audioTrack.label || null;
+            console.log('[AudioRenderer] Microphone selected:', { deviceId: currentMicDeviceId, label: currentMicLabel });
+          }
+
           const ctx = new AudioContext({ sampleRate: 16000 });
           if (token !== captureToken) {
-            cleanupMicrophone();
+            try {
+              await ctx.close();
+            } catch {}
+            await cleanupMicrophone();
+            return;
+          }
+          if (ctx.sampleRate !== 16000) {
+            try {
+              await ctx.close();
+            } catch {}
+            const ok = await cleanupMicrophone();
+            window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: `Unsupported AudioContext sampleRate: ${ctx.sampleRate}Hz (expected 16000Hz)`, cleanupSuccess: ok });
             return;
           }
           audioCtx = ctx;
 
           const source = audioCtx.createMediaStreamSource(mediaStream);
           if (token !== captureToken) {
-            cleanupMicrophone();
+            await cleanupMicrophone();
             return;
           }
 
-          audioCtx.audioWorklet.addModule('audio-worklet-processor.js').then(() => {
+          audioCtx.audioWorklet.addModule('audio-worklet-processor.js').then(async () => {
             if (token !== captureToken) {
-              cleanupMicrophone();
+              await cleanupMicrophone();
               return;
             }
 
             const workletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
             if (token !== captureToken) {
-              cleanupMicrophone();
+              await cleanupMicrophone();
               return;
             }
             node = workletNode;
 
-            node.port.onmessage = (event) => {
+            node.port.onmessage = async (event) => {
               if (!event.data) return;
               if (event.data.type === 'flushed') {
                 return;
               }
               if (event.data.type === 'audio-frame' && event.data.samples) {
+                if (!audioCtx || audioCtx.sampleRate !== 16000) {
+                  const ok = await cleanupMicrophone();
+                  window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: `Unsupported AudioContext sampleRate: ${audioCtx ? audioCtx.sampleRate : 'unknown'}Hz`, cleanupSuccess: ok });
+                  return;
+                }
+
+                // Frame sequence diagnostics (renderer-side; final snapshot
+                // is transmitted to main on stop over validated preload IPC)
+                const seq = event.data.seq;
+                framesReceived++;
+                if (seq !== undefined) {
+                  if (seq <= lastFrameSeq) {
+                    frameDuplicates++;
+                  } else if (seq > lastFrameSeq + 1) {
+                    frameGaps += (seq - lastFrameSeq - 1);
+                  }
+                  lastFrameSeq = Math.max(lastFrameSeq, seq);
+                }
+
                 window.talklockAPI.sendAudioFrame({
                   sessionId: activeSessionId,
                   samples: event.data.samples,
-                  sampleRate: 16000,
-                  tMs: performance.now()
+                  sampleRate: audioCtx.sampleRate,
+                  tMs: performance.now(),
+                  seq: seq
                 });
               }
             };
@@ -90,28 +170,34 @@
             node.connect(audioCtx.destination);
 
             if (token !== captureToken) {
-              cleanupMicrophone();
+              await cleanupMicrophone();
               return;
             }
 
-            window.talklockAPI.sendMicrophoneReady({ sessionId: activeSessionId });
-          }).catch(err => {
+            window.talklockAPI.sendMicrophoneReady({
+              sessionId: activeSessionId,
+              microphoneDeviceId: currentMicDeviceId,
+              microphoneLabel: currentMicLabel,
+              sampleRate: audioCtx ? audioCtx.sampleRate : 16000
+            });
+          }).catch(async err => {
             if (token !== captureToken) return;
             console.error('Worklet load error:', err);
-            cleanupMicrophone();
-            window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err) });
+            const ok = await cleanupMicrophone();
+            window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err), cleanupSuccess: ok });
           });
-        }).catch(err => {
+        }).catch(async err => {
           if (token !== captureToken) return;
           console.error('Microphone access error:', err);
-          cleanupMicrophone();
-          window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err) });
+          const ok = await cleanupMicrophone();
+          window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err), cleanupSuccess: ok });
         });
       } catch (err) {
         if (token !== captureToken) return;
         console.error('Microphone access error:', err);
-        cleanupMicrophone();
-        window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err) });
+        cleanupMicrophone().then(ok => {
+          window.talklockAPI.sendMicrophoneError({ sessionId: activeSessionId, error: String(err), cleanupSuccess: ok });
+        });
       }
     });
 
@@ -122,8 +208,12 @@
       }
       captureToken++; // Invalidate pending startup / getUserMedia / addModule
       const sid = sessionId;
-      let flushSuccess = false;
+      // Vacuous flush: with no live worklet node there is nothing buffered
+      // to flush, so flush succeeds (there is no tail frame to lose) rather
+      // than failing every stop that raced ahead of capture startup.
+      let flushSuccess = !node;
       if (node && node.port) {
+        flushSuccess = false;
         try {
           await Promise.race([
             new Promise((resolve) => {
@@ -147,8 +237,24 @@
         }
       }
 
-      cleanupMicrophone();
-      window.talklockAPI.sendMicrophoneStopped({ sessionId: sid, flushSuccess });
+      // Transmit the final per-session frame-diagnostics snapshot BEFORE
+      // cleanup, correlated to this session. Main re-validates correlation
+      // and rejects stale payloads; the preload drops malformed ones.
+      try {
+        window.talklockAPI.sendMicrophoneFrameDiagnostics({
+          sessionId: sid,
+          frameGaps: frameGaps,
+          frameDuplicates: frameDuplicates,
+          lastFrameSeq: lastFrameSeq,
+          framesReceived: framesReceived
+        });
+      } catch (diagErr) {
+        console.error('[AudioRenderer] Failed to send frame diagnostics:', diagErr);
+      }
+
+      const cleanupSuccess = await cleanupMicrophone();
+      window.talklockAPI.sendAudioRendererStopped({ sessionId: sid, success: cleanupSuccess, flushSuccess: flushSuccess && cleanupSuccess });
+      window.talklockAPI.sendMicrophoneStopped({ sessionId: sid, flushSuccess: flushSuccess && cleanupSuccess });
     });
   </script>
 </body>

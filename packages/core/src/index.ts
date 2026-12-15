@@ -7,3 +7,7 @@ export * from './punctuation.js';
 export * from './pipeline.js';
 export * from './punctuationModel.js';
 export * from './session-validator.js';
+export * from './latency.js';
+export * from './streaming.js';
+export * from './scratch.js';
+export * from './accuracy.js';

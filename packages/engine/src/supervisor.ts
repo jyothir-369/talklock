@@ -16,6 +16,8 @@ export class EngineSupervisor extends EventEmitter {
   private workerScript: string;
   private isRunning = false;
   private spawnGeneration = 0;
+  private currentChildId = 0;
+  private crashHistory: Array<{ code: number | null; signal: string | null; hexCode: string; timestamp: number }> = [];
 
   constructor(options: EngineSupervisorOptions = {}) {
     super();
@@ -44,13 +46,14 @@ export class EngineSupervisor extends EventEmitter {
   private spawnChild(): void {
     if (!this.isRunning) return;
     const currentGen = this.spawnGeneration;
+    const childId = ++this.currentChildId;
     try {
       const spawned = fork(this.workerScript, [], {
         env: {
           ...process.env,
           TALKLOCK_USE_STUBS: process.env.VITEST === 'true' ? 'true' : (process.env.TALKLOCK_USE_STUBS || '')
         },
-        stdio: ['inherit', 'inherit', 'inherit', 'ipc']
+        stdio: ['inherit', 'inherit', 'pipe', 'ipc']
       });
       this.child = spawned;
 
@@ -75,16 +78,23 @@ export class EngineSupervisor extends EventEmitter {
       }
 
       spawned.on('message', (msg: any) => {
-        if (currentGen !== this.spawnGeneration || !this.isRunning) return;
+        if (childId !== this.currentChildId || currentGen !== this.spawnGeneration || !this.isRunning) return;
         this.emit('message', msg);
       });
 
       spawned.on('exit', (code, signal) => {
-        if (currentGen !== this.spawnGeneration || !this.isRunning) {
-          return; // ignore exit from old or stopped generation (prevents duplicate worker spawn)
+        if (childId !== this.currentChildId || currentGen !== this.spawnGeneration || !this.isRunning || this.child !== spawned) {
+          return; // ignore exit from stale, duplicate or mismatched child instance
         }
         this.child = null;
-        this.emit('crash', { code, signal });
+        const exitCodeNum = code !== null ? code : 0;
+        const hexCode = '0x' + (exitCodeNum >>> 0).toString(16);
+        console.log(`[Supervisor] Worker process exited with code ${exitCodeNum} (${hexCode}), signal ${signal}`);
+        if (exitCodeNum === 0xffff7003 || exitCodeNum === -65533 || hexCode === '0xffff7003') {
+          console.log('[Supervisor] Trace note: exit code 0xffff7003 encountered. Note: 0xffff7003 is distinct from 0xC0000005 (STATUS_ACCESS_VIOLATION); do not misidentify or claim invalid PCM caused it without native evidence.');
+        }
+        this.crashHistory.push({ code, signal, hexCode, timestamp: Date.now() });
+        this.emit('crash', { code, signal, hexCode });
         if (this.isRunning && this.restarts < this.maxRestarts) {
           this.restarts++;
           this.emit('restart', this.restarts);
@@ -124,6 +134,57 @@ export class EngineSupervisor extends EventEmitter {
 
   public getChild(): ChildProcess | null {
     return this.child;
+  }
+
+  public getDiagnostics() {
+    return {
+      restarts: this.restarts,
+      maxRestarts: this.maxRestarts,
+      spawnGeneration: this.spawnGeneration,
+      isRunning: this.isRunning,
+      childPid: this.child?.pid ?? null,
+      childConnected: this.child?.connected ?? false,
+      childKilled: this.child?.killed ?? false,
+      crashHistory: this.crashHistory,
+    };
+  }
+
+  public async getWorkerDiagnostics(timeoutMs = 2000, requestOptions?: { correlationId?: string; simulateError?: boolean }): Promise<any> {
+    if (!this.child || !this.child.connected || !this.isRunning) {
+      throw new Error('Worker process is not running or connected');
+    }
+    const correlationId = requestOptions?.correlationId ?? ('diag-' + Math.random().toString(36).substring(2, 9));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.off('message', handler);
+        reject(new Error('Timeout waiting for worker diagnostics response'));
+      }, timeoutMs);
+
+      const handler = (msg: any) => {
+        // Strict correlation-ID matching: only the diagnostics-response that
+        // echoes this request's correlationId may settle the request.
+        // Mismatched, missing, non-diagnostics, or unsolicited messages are
+        // ignored (they must not resolve or reject this request).
+        if (!msg || msg.event !== 'diagnostics-response' || msg.correlationId !== correlationId) {
+          return;
+        }
+        clearTimeout(timer);
+        this.off('message', handler);
+        if (msg.error) {
+          reject(new Error(msg.error));
+        } else {
+          resolve(msg.diagnostics || msg);
+        }
+      };
+
+      this.on('message', handler);
+      const sent = this.send({ action: 'get-diagnostics', correlationId, simulateError: requestOptions?.simulateError });
+      if (!sent) {
+        clearTimeout(timer);
+        this.off('message', handler);
+        reject(new Error('Failed to send get-diagnostics message to worker'));
+      }
+    });
   }
 
   public simulateCrash(): void {

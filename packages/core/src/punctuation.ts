@@ -44,8 +44,9 @@ export function applyPunctuationAndRules(
       capitalizeNext = false;
     }
 
-    // Determine tier
-    const tier = word.conf !== undefined && word.conf < 0.6 ? 'unsure' : 'sure';
+    // Determine tier: matcher-assigned tier (word-list repair) wins; else
+    // low ASR confidence is 'unsure'; else 'sure'.
+    const tier = word.tier ?? (word.conf !== undefined && word.conf < 0.6 ? 'unsure' : 'sure');
 
     let appendedText = text;
 
@@ -69,7 +70,7 @@ export function applyPunctuationAndRules(
     segments.push({
       text: appendedText,
       tier,
-      raw: word.text,
+      raw: word.raw ?? word.text,
     });
   }
 

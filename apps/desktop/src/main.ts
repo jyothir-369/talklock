@@ -2,7 +2,7 @@ import { app, BrowserWindow, Tray, Menu, ipcMain, session, dialog } from 'electr
 import * as path from 'path';
 import * as fs from 'fs';
 import { z } from 'zod';
-import { SessionStateMachine, validateConfig, Config, handleMicrophoneStopped, executeMicrophoneStoppedHandler } from '@talklock/core';
+import { SessionStateMachine, validateConfig, Config, handleMicrophoneStopped, executeMicrophoneStoppedHandler, handleMicrophoneReady, handleEngineFailure, validateAudioFrame, canProcessMicrophoneReady, canStartSession, validateRendererCleanup, handleEngineErrorRecoveryWithTimeout, coordinateSessionCleanup, handleMicrophoneFrameDiagnostics, MicrophoneFrameDiagnostics, TextPipeline, MAX_STARTUP_BUFFER, canAddToStartupBuffer, sortBufferedFramesBySeq, computeBoundedAckTimeoutMs } from '@talklock/core';
 import { EngineSupervisor } from '@talklock/engine';
 import { RealHotkeySource, RealInjector, checkShortcutConflict } from '@talklock/platform';
 
@@ -296,195 +296,230 @@ app.whenReady().then(() => {
   let currentSessionId = 0;
   let activeSessionId: number | null = null;
   let isSessionActive = false;
+  let isCleaningUp = false;
+  let isRecoveryInProgress = false;
+  let isEngineStopAcknowledged = false;
+  let workerStartedSessionId: number | null = null;
+  // Last SINGLE inference time (ms), refreshed from worker diagnostics.
+  // Used only to size the bounded stop-ack timeout; never cumulative totals
+  // (which grow without bound). 0 until first inference/diagnostics arrive
+  // (timeout then falls back to the 2 s floor).
+  let recognizerLastInferenceMs = 0;
+  // Audio duration (ms) actually delivered to the engine this session:
+  // counted on push (frame-ack path + startup-buffer flush), NOT derived
+  // from frames still pending at stop time (normally empty by then).
+  let sessionAudioDurationMs = 0;
+  // True once the current session's insertion has happened (exactly-once).
+  let sessionInserted = false;
 
-  engineSupervisor.on('message', async (msg: any) => {
-    if (msg.event === 'ready') {
-      isEngineReady = true;
-      engineStartupError = null;
-      console.log('[Main] Engine worker ready event received.');
-    } else if (msg.event === 'error') {
-      engineStartupError = msg.error;
+  const mainDiagnostics = {
+    acknowledgements: {
+      startAcks: 0,
+      stopAcks: 0,
+      frameAcks: 0,
+    },
+    gaps: 0, // legacy counters, retained for shape compatibility only; frame
+    // sequence gaps/duplicates are reported from the session-correlated
+    // renderer snapshot below (see latestMicrophoneFrameDiagnostics), not here.
+    duplicates: 0,
+    timeouts: 0,
+    startupBufferDrops: 0,
+  };
+
+  // Latest accepted renderer frame-diagnostics snapshot, correlated to a
+  // session. Set only via handleMicrophoneFrameDiagnostics (validated,
+  // session-correlated); cleared when a new session starts so stale values
+  // from a previous session are never reported as current.
+  let latestMicrophoneFrameDiagnostics: MicrophoneFrameDiagnostics | null = null;
+  let latestMicrophoneIdentity: { deviceId: string | null; label: string | null; sampleRate: number } | null = null;
+
+  const executeAuthoritativeSessionCleanup = async (targetSid: number | null, isCrashOrError: boolean, errorMessage?: string): Promise<boolean> => {
+    if (targetSid === null || targetSid === undefined) {
+      return false;
+    }
+    if (isCleaningUp || isRecoveryInProgress) {
+      console.warn('[Main] Cleanup or recovery already active, ignoring duplicate cleanup request.');
+      return false;
+    }
+    isCleaningUp = true;
+    isRecoveryInProgress = true;
+
+    if (isCrashOrError) {
       isEngineReady = false;
-      console.error('[Main] Engine worker startup error:', msg.error);
-    } else if (msg.event === 'partial' || msg.event === 'final') {
-      if (activeSessionId === null || msg.sessionId === undefined || msg.sessionId !== activeSessionId) {
-        return;
-      }
-      mainWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
-      debugWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
-
-      if (msg.event === 'final' && msg.hypothesis && msg.hypothesis.words) {
-        bufferedHypotheses.push(msg.hypothesis);
+      if (errorMessage) {
+        engineStartupError = errorMessage;
       }
     }
-  });
 
-  engineSupervisor.on('crash', (info: any) => {
-    console.warn('Engine process crashed, supervisor restarting...', info);
-  });
-
-  const AudioFrameSchema = z.object({
-    sessionId: z.number().int(),
-    samples: z.array(z.number()),
-    sampleRate: z.number().int(),
-    tMs: z.number(),
-  });
-  const WordListSchema = z.array(z.string());
-  const WordSchema = z.string().min(1);
-
-  ipcMain.on('audio-frame', (event, payload) => {
-    const sid = typeof payload === 'object' && payload !== null ? (payload as any).sessionId : undefined;
-    if (activeSessionId === null || sid === undefined || sid !== activeSessionId) {
-      return;
-    }
-    const parseRes = AudioFrameSchema.safeParse(payload);
-    if (!parseRes.success) {
-      console.error('Invalid audio-frame payload received:', parseRes.error);
-      return;
-    }
-    engineSupervisor.send({ action: 'push', sessionId: activeSessionId, frame: parseRes.data });
-  });
-
-  let isAudioRendererReady = false;
-  let isMicrophoneReady = false;
-
-  ipcMain.on('audio-renderer-ready', () => {
-    if (!isAudioRendererReady) {
-      isAudioRendererReady = true;
-      console.log('Audio renderer readiness confirmed via IPC. Registering hotkey.');
-      const initialConfig = loadConfig();
-      registerHotkey(initialConfig.shortcut);
-    }
-  });
-
-  ipcMain.on('microphone-ready', (_, payload) => {
-    const sid = typeof payload === 'object' && payload !== null ? (payload as any).sessionId : payload;
-    if (activeSessionId === null || sid === undefined || sid !== activeSessionId) {
-      console.warn('Rejecting missing or stale microphone-ready session ID:', sid);
-      return;
-    }
-    isMicrophoneReady = true;
-    console.log('Microphone capture ready and active (handshake confirmed). Starting engine session.');
-    engineSupervisor.send({ action: 'start', sessionId: activeSessionId });
-  });
-
-  ipcMain.on('microphone-stopped', async (_, payload) => {
-    const sid = typeof payload === 'object' && payload !== null ? (payload as any).sessionId : payload;
-    if (activeSessionId === null || sid === undefined || sid !== activeSessionId) {
-      console.warn('Rejecting missing or stale microphone-stopped session ID:', sid);
-      return;
-    }
-    isMicrophoneReady = false;
-
-    const waitForStopAck = async () => {
-      let stopAck = false;
-      await new Promise<void>((resolve) => {
-        const timeout = setTimeout(() => {
-          engineSupervisor.removeListener('message', messageHandler);
-          resolve();
+    const waitForRendererAck = async (sid: number): Promise<boolean> => {
+      // Register listener BEFORE sending stop request
+      return new Promise<boolean>((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            mainDiagnostics.timeouts++;
+            ipcMain.removeListener('audio-renderer-stopped', listener);
+            resolve(false);
+          }
         }, 1500);
-        const messageHandler = (msg: any) => {
-          if (msg && msg.event === 'stop-complete' && msg.sessionId === activeSessionId) {
-            clearTimeout(timeout);
+
+        const listener = (event: any, payload: any) => {
+          if (validateRendererCleanup(payload, sid)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              ipcMain.removeListener('audio-renderer-stopped', listener);
+              resolve(payload.success === true && payload.flushSuccess === true);
+            }
+          }
+        };
+        ipcMain.on('audio-renderer-stopped', listener);
+      });
+    };
+
+    const sendStop = (sid: number) => {
+      audioRendererWindow?.webContents.send('stop-capture', sid);
+    };
+
+    const executeEngineStop = async (sid: number): Promise<boolean> => {
+      if (isCrashOrError) {
+        return true; // On crash-specific cleanup path, do not await a stop acknowledgement from the replacement worker
+      }
+      let stopAck = false;
+      // Bounded duration-aware timeout. The old fixed 1500 ms was sized for
+      // Sherpa's synchronous flush; Whisper CPU inference (offline benchmark
+      // RTF ~0.311) legitimately exceeds it. Basis = audio actually
+      // delivered this session (counted on push) or the recognizer's last
+      // SINGLE inference time — never pending-only frames (empty by stop
+      // time on the normal path) and never cumulative totals. Fail-closed:
+      // on timeout stopAck stays false and cleanup retains locks.
+      const timeoutMs = computeBoundedAckTimeoutMs({
+        audioDurationMs: sessionAudioDurationMs,
+        lastProcessingMs: recognizerLastInferenceMs,
+        floorMs: 2000,
+        ceilingMs: 120000,
+        slackMs: 5000,
+      });
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            mainDiagnostics.timeouts++;
             engineSupervisor.removeListener('message', messageHandler);
-            stopAck = msg.success !== false;
             resolve();
+          }
+        }, timeoutMs);
+        const messageHandler = (msg: any) => {
+          if (msg && msg.event === 'stop-complete' && msg.sessionId === sid) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              engineSupervisor.removeListener('message', messageHandler);
+              stopAck = msg.success !== false;
+              isEngineStopAcknowledged = true;
+              resolve();
+            }
+          } else if (msg && msg.event === 'error' && msg.sessionId === sid) {
+            // Error propagation: a finalize error for this session settles
+            // the wait as failure NOW instead of hanging to the timeout.
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              engineSupervisor.removeListener('message', messageHandler);
+              stopAck = false;
+              console.error('[Main] Engine finalize error during stop:', msg.error);
+              resolve();
+            }
           }
         };
         engineSupervisor.on('message', messageHandler);
+        // Register listener BEFORE send. If the send itself fails there is
+        // no ack to wait for: settle immediately as failure (fail-closed).
+        const sent = engineSupervisor.send({ action: 'stop', sessionId: sid });
+        if (!sent) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timeout);
+            engineSupervisor.removeListener('message', messageHandler);
+            stopAck = false;
+            console.error('[Main] Failed to send engine stop (supervisor not connected).');
+            resolve();
+          }
+        }
       });
       return stopAck;
     };
 
-    const result = await executeMicrophoneStoppedHandler(
-      payload,
-      activeSessionId,
-      engineSupervisor,
-      waitForStopAck,
+    const supervisorRecovery = () => {
+      isEngineReady = false;
+      engineStartupError = 'Session cleanup / stop timeout or failed';
+    };
+
+    const result = await coordinateSessionCleanup(
+      targetSid,
+      sendStop,
+      waitForRendererAck,
+      executeEngineStop,
+      supervisorRecovery,
       {
-        sessionCancelled,
-        bufferedHypotheses,
-        injector,
-        target: activeTarget,
-        loadHistory,
-        saveHistory,
+        activeSessionId,
+        isSessionActive,
+        isMicrophoneReady,
+        isCleaningUp,
+        isRecoveryInProgress,
       }
     );
 
-    if (result.workerRecovered) {
-      console.error('Microphone stop timeout, failed acknowledgement, or flush failed. Retaining session lock and safely recovering worker...');
-      isEngineReady = false;
-      engineStartupError = 'Microphone stop timeout / uncertain state recovery required';
-      dialog.showErrorBox('TalkLock Error', 'Microphone stop timed out or failed. Worker is recovering. Session lock retained.');
-      return; // Never clear state while status is uncertain
+    if (!result.success || result.retainLock) {
+      console.error('[Main] Authoritative session cleanup failed or timed out. Fail-closed: retaining session locks.');
+      isCleaningUp = true;
+      isRecoveryInProgress = false;
+      dialog.showErrorBox('TalkLock Error', 'Session cleanup timed out or failed. Session locks retained for safety.');
+      return false;
     }
 
-    if (result.sessionCleared) {
-      activeSessionId = null;
-      isSessionActive = false;
-      sessionCancelled = false;
-      bufferedHypotheses = [];
-      isMicrophoneReady = false;
-      isHandsFreeActive = false;
-      while (fsm.getState() !== 'IDLE') {
-        try {
-          fsm.transition({ type: 'ESCAPE' });
-        } catch {
-          break;
+    if (result.success && !result.retainLock && !isCrashOrError && !sessionCancelled && !sessionInserted && bufferedHypotheses.length > 0) {
+      sessionInserted = true; // exactly-once: set before awaiting the injector
+      const allWords = bufferedHypotheses.flatMap(h => h.words || []);
+      const pipeline = new TextPipeline();
+      const wordList = loadWordList();
+      const segments = pipeline.process({ words: allWords, endpoint: true }, { wordList });
+      const text = segments.map(s => s.text).join(' ');
+      if (text.trim().length > 0) {
+        const target = activeTarget || injector.captureTarget();
+        const insertResult = await injector.insert(text, target);
+        if (insertResult === 'pasted' || insertResult === 'typed') {
+          const history = loadHistory();
+          history.push({
+            id: Date.now().toString(),
+            timestamp: Date.now(),
+            text,
+            targetApp: target.title || 'Active Window',
+            words: allWords
+          });
+          saveHistory(history);
         }
       }
-      const newState = fsm.getState();
-      mainWindow?.webContents.send('state-update', newState);
-      updateTrayMenu();
-    }
-  });
-
-  ipcMain.on('microphone-error', async (_, payload) => {
-    const sid = typeof payload === 'object' && payload !== null ? (payload as any).sessionId : payload;
-    if (activeSessionId === null || sid === undefined || sid !== activeSessionId) {
-      console.warn('Rejecting missing or stale microphone-error session ID:', sid);
-      return;
-    }
-    const msg = typeof payload === 'object' && payload !== null ? (payload as any).error || JSON.stringify(payload) : payload;
-    console.error('Microphone error from renderer:', msg);
-
-    let stopSuccess = false;
-    const stopCompletePromise = new Promise<void>((resolve) => {
-      const timeout = setTimeout(() => {
-        engineSupervisor.removeListener('message', handler);
-        resolve();
-      }, 1500);
-      const handler = (m: any) => {
-        if (m && m.event === 'stop-complete' && m.sessionId === activeSessionId) {
-          clearTimeout(timeout);
-          engineSupervisor.removeListener('message', handler);
-          stopSuccess = m.success !== false;
-          resolve();
-        }
-      };
-      engineSupervisor.on('message', handler);
-    });
-
-    engineSupervisor.send({ action: 'stop', sessionId: activeSessionId });
-    await stopCompletePromise;
-    console.log('Microphone error cleanup stop-complete acknowledgement received. Success:', stopSuccess);
-
-    if (!stopSuccess) {
-      console.error('Microphone error stop timeout or unsuccessful acknowledgement. Retaining session state and safely recovering worker...');
-      engineSupervisor.stop();
-      engineSupervisor.start();
-      isEngineReady = false;
-      engineStartupError = 'Microphone error stop timeout / recovery required';
-      dialog.showErrorBox('TalkLock Error', `Microphone error stop timed out or failed. Worker is recovering. Please wait.`);
-      return;
     }
 
+    // Only coordinator releases session state here!
     activeSessionId = null;
     isSessionActive = false;
+    isMicrophoneReady = false;
+    lastMicrophoneReadySessionId = null;
+    workerStartedSessionId = null;
+    latestMicrophoneIdentity = null; // identity belonged to the released session
     sessionCancelled = false;
     bufferedHypotheses = [];
-    isMicrophoneReady = false;
+    sessionAudioDurationMs = 0;
+    sessionInserted = false;
+    isEngineStopAcknowledged = false;
     isHandsFreeActive = false;
+    isCleaningUp = false;
+    isRecoveryInProgress = false;
+
     while (fsm.getState() !== 'IDLE') {
       try {
         fsm.transition({ type: 'ESCAPE' });
@@ -496,10 +531,284 @@ app.whenReady().then(() => {
     mainWindow?.webContents.send('state-update', newState);
     updateTrayMenu();
     mainWindow?.webContents.send('hands-free-toggle', false);
-    dialog.showErrorBox('TalkLock Microphone Error', `Could not access microphone: ${msg}`);
+
+    if (isCrashOrError) {
+      if (errorMessage === 'Engine worker crashed') {
+        dialog.showErrorBox('TalkLock Engine Error', 'Engine worker crashed during active session. Authoritative renderer cleanup completed, session state reset and locks released.');
+      } else if (errorMessage) {
+        dialog.showErrorBox('TalkLock Microphone Error', `Could not access microphone: ${errorMessage}`);
+      }
+    }
+    return true;
+  };
+
+  const handleEngineErrorOrCrash = async (errorMessage: string, isCrash: boolean) => {
+    // Error propagation: an engine error for the ACTIVE session must reach
+    // cleanup even while another cleanup is in flight (the in-flight
+    // executeEngineStop listener settles on matching errors, and a crash
+    // needs its own cleanup pass). Errors for stale sessions are dropped.
+    if (activeSessionId !== null) {
+      const sid = activeSessionId;
+      try {
+        await executeAuthoritativeSessionCleanup(sid, isCrash, errorMessage);
+      } catch (err) {
+        console.error('[Main] Engine error/crash cleanup failed:', err);
+      }
+    }
+  };
+
+  engineSupervisor.on('message', async (msg: any) => {
+    if (msg.event === 'ready') {
+      isEngineReady = true;
+      engineStartupError = null;
+      console.log('[Main] Engine worker ready event received.');
+      tryRegisterHotkey();
+    } else if (msg.event === 'start-complete') {
+      mainDiagnostics.acknowledgements.startAcks++;
+      if (msg.success && msg.sessionId !== undefined) {
+        workerStartedSessionId = msg.sessionId;
+        if (startCompleteTimeout) {
+          clearTimeout(startCompleteTimeout);
+          startCompleteTimeout = null;
+        }
+        if (pendingAudioFrames.length > 0) {
+          const sessionFrames = pendingAudioFrames.filter(f => f.sessionId === msg.sessionId);
+          const sortedFrames = sortBufferedFramesBySeq(sessionFrames);
+          for (const frame of sortedFrames) {
+            const sentPush = engineSupervisor.send({ action: 'push', sessionId: msg.sessionId, frame });
+            if (sentPush) {
+              sessionAudioDurationMs += ((frame?.samples?.length ?? 0) / 16000) * 1000;
+            }
+          }
+          pendingAudioFrames = pendingAudioFrames.filter(f => f.sessionId !== msg.sessionId);
+        }
+      }
+    } else if (msg.event === 'stop-complete') {
+      mainDiagnostics.acknowledgements.stopAcks++;
+    } else if (msg.event === 'frame-ack') {
+      mainDiagnostics.acknowledgements.frameAcks++;
+    } else if (msg.event === 'error') {
+      console.error('[Main] Engine worker error event:', msg.error);
+      await handleEngineErrorOrCrash(msg.error, false);
+    } else if (msg.event === 'partial' || msg.event === 'final') {
+      if (activeSessionId === null || msg.sessionId === undefined || msg.sessionId !== activeSessionId || (isCleaningUp && isEngineStopAcknowledged)) {
+        return;
+      }
+      mainWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
+      debugWindow?.webContents.send('engine-hypothesis', msg.hypothesis);
+
+      if (msg.event === 'final' && msg.hypothesis && msg.hypothesis.words) {
+        bufferedHypotheses.push(msg.hypothesis);
+      }
+    }
+  });
+
+  engineSupervisor.on('crash', async (info: any) => {
+    console.warn('[Main] Engine process crashed, supervisor restarting...', info);
+    await handleEngineErrorOrCrash('Engine worker crashed', true);
+  });
+
+  let rendererCleanupReceived = false;
+  let rendererCleanupSuccess = false;
+
+  ipcMain.on('audio-renderer-stopped', (_, payload) => {
+    if (validateRendererCleanup(payload, activeSessionId)) {
+      rendererCleanupReceived = true;
+      rendererCleanupSuccess = payload.success === true;
+      console.log('[Main] Audio renderer cleanup confirmed for session:', activeSessionId, 'success:', rendererCleanupSuccess);
+    } else {
+      console.warn('[Main] Rejecting stale or invalid audio-renderer-stopped payload:', payload);
+    }
+  });
+
+  const AudioFrameSchema = z.object({
+    sessionId: z.number().int(),
+    samples: z.array(z.number()),
+    sampleRate: z.number().int(),
+    tMs: z.number(),
+    seq: z.number().int().positive(),
+  });
+  const WordListSchema = z.array(z.string());
+  const WordSchema = z.string().min(1);
+
+  ipcMain.on('audio-frame', (event, payload) => {
+    if (!validateAudioFrame(payload, activeSessionId, isEngineReady, isCleaningUp || isRecoveryInProgress, isEngineStopAcknowledged, workerStartedSessionId)) {
+      return;
+    }
+    const parseRes = AudioFrameSchema.safeParse(payload);
+    if (!parseRes.success) {
+      console.error('Invalid audio-frame payload received:', parseRes.error);
+      return;
+    }
+    if (workerStartedSessionId === activeSessionId) {
+      const sent = engineSupervisor.send({ action: 'push', sessionId: activeSessionId, frame: parseRes.data });
+      if (sent) {
+        sessionAudioDurationMs += (parseRes.data.samples.length / 16000) * 1000;
+      } else {
+        console.warn('Failed to push audio frame: engine supervisor not connected or running');
+      }
+    } else {
+      if (!canAddToStartupBuffer(pendingAudioFrames.length)) {
+        mainDiagnostics.startupBufferDrops++;
+        console.warn('[Main] Startup buffer overflow (>= 500 frames), rejecting frame seq:', parseRes.data.seq);
+        return;
+      }
+      pendingAudioFrames.push(parseRes.data);
+    }
+  });
+
+  let isAudioRendererReady = false;
+  let pendingAudioFrames: any[] = [];
+  let startCompleteTimeout: NodeJS.Timeout | null = null;
+
+  function tryRegisterHotkey() {
+    if (isAudioRendererReady && isEngineReady) {
+      console.log('Both audio renderer and engine worker ready. Registering hotkey.');
+      const initialConfig = loadConfig();
+      registerHotkey(initialConfig.shortcut);
+    }
+  }
+  let isMicrophoneReady = false;
+  let lastMicrophoneReadySessionId: number | null = null;
+
+  ipcMain.on('audio-renderer-ready', () => {
+    if (!isAudioRendererReady) {
+      isAudioRendererReady = true;
+      tryRegisterHotkey();
+    }
+  });
+
+  ipcMain.on('microphone-ready', (_, payload) => {
+    if (!canProcessMicrophoneReady(isEngineReady, isCleaningUp, isRecoveryInProgress)) {
+      console.warn('Rejecting microphone-ready: Engine worker not ready, or cleanup/recovery active.');
+      audioRendererWindow?.webContents.send('stop-capture', activeSessionId);
+      return;
+    }
+    const res = handleMicrophoneReady(payload, activeSessionId, lastMicrophoneReadySessionId);
+    lastMicrophoneReadySessionId = res.newLastReadySessionId;
+    if (!res.allowed) {
+      console.warn('Rejecting missing, stale, or duplicate microphone-ready session ID:', payload);
+      return;
+    }
+    isMicrophoneReady = true;
+    if (res.microphone) {
+      latestMicrophoneIdentity = res.microphone;
+      console.log('[Main] Microphone ready:', res.microphone);
+    }
+    // Defense-in-depth: the snapshot is already cleared at session creation
+    // (hold-to-talk and hands-free paths, before `start-capture`); clearing
+    // again at readiness keeps stale counters unreportable even if a future
+    // start path forgets.
+    latestMicrophoneFrameDiagnostics = null;
+    workerStartedSessionId = null;
+    pendingAudioFrames = [];
+    sessionAudioDurationMs = 0;
+    sessionInserted = false;
+    if (startCompleteTimeout) clearTimeout(startCompleteTimeout);
+    // Worker start includes Whisper sidecar + model load on first use
+    // (cold load legitimately takes seconds). A 2s bound would fail the
+    // first session of every cold start. Use the bounded duration-aware
+    // helper with a 30s floor, capped at 60s.
+    const startTimeoutMs = computeBoundedAckTimeoutMs({
+      lastProcessingMs: recognizerLastInferenceMs,
+      floorMs: 30000,
+      ceilingMs: 60000,
+      slackMs: 5000,
+    });
+    startCompleteTimeout = setTimeout(async () => {
+      if (workerStartedSessionId === null && activeSessionId !== null) {
+        mainDiagnostics.timeouts++;
+        console.error('[Main] Timeout waiting for worker start-complete (fail-closed). Cleaning up session.');
+        await executeAuthoritativeSessionCleanup(activeSessionId, true, 'Worker start-complete timeout');
+      }
+    }, startTimeoutMs);
+
+    console.log('Microphone capture ready and active (handshake confirmed). Starting engine session.');
+    const sent = engineSupervisor.send({ action: 'start', sessionId: activeSessionId });
+    if (!sent) {
+      console.warn('Failed to send start action to engine supervisor: not connected or running');
+      isMicrophoneReady = false;
+    }
+  });
+
+  // Renderer frame-diagnostics snapshot: validated and session-correlated
+  // in core before anything is stored. Stale/malformed payloads are dropped.
+  ipcMain.on('microphone-frame-diagnostics', (_, payload) => {
+    const snapshot = handleMicrophoneFrameDiagnostics(payload, activeSessionId);
+    if (!snapshot) {
+      console.warn('[Main] Rejecting stale or malformed microphone frame-diagnostics payload:', payload);
+      return;
+    }
+    latestMicrophoneFrameDiagnostics = snapshot;
+  });
+
+  ipcMain.on('microphone-stopped', async (_, payload) => {
+    if (isRecoveryInProgress) {
+      console.warn('[Main] Recovery in progress, ignoring competing microphone-stopped event.');
+      return;
+    }
+    const sid = typeof payload === 'object' && payload !== null ? (payload as any).sessionId : payload;
+    if (activeSessionId === null || sid === undefined || sid !== activeSessionId) {
+      console.warn('Rejecting missing or stale microphone-stopped session ID:', sid);
+      return;
+    }
+    // Exactly-once insertion lives inside executeAuthoritativeSessionCleanup
+    // (sessionInserted guard). This handler must not insert a second time:
+    // after a successful cleanup the buffer is already consumed/cleared.
+    // (The former duplicate insertion block here was dead on the normal
+    // path and a double-insert risk off it; removed, guarded by tests.)
+    await executeAuthoritativeSessionCleanup(sid, false);
+  });
+
+  ipcMain.on('microphone-error', async (_, payload) => {
+    const sid = typeof payload === 'object' && payload !== null ? (payload as any).sessionId : payload;
+    if (activeSessionId === null || sid === undefined || sid !== activeSessionId) {
+      console.warn('Rejecting missing or stale microphone-error session ID:', sid);
+      return;
+    }
+    const msg = typeof payload === 'object' && payload !== null ? (payload as any).error || JSON.stringify(payload) : payload;
+    console.error('Microphone error from renderer:', msg);
+    await executeAuthoritativeSessionCleanup(sid, true, msg);
   });
 
   ipcMain.handle('get-config', () => loadConfig());
+
+  ipcMain.handle('get-diagnostics', async () => {
+    // Active-recognizer diagnostics (Whisper by default; Sherpa only in
+    // rollback). Keyed truthfully: `recognizerDiagnostics` is the active
+    // recognizer's payload; `sherpaDiagnostics` is kept ONLY for shape
+    // compatibility with prior consumers and mirrors the same payload.
+    let recognizerDiag: any = null;
+    try {
+      recognizerDiag = await engineSupervisor.getWorkerDiagnostics(500);
+      // Refresh the last SINGLE inference time used to size the bounded
+      // duration-aware stop-ack timeout. Prefer the per-inference figure;
+      // never the cumulative total (it grows without bound).
+      const lastInf = recognizerDiag?.recognizer?.lastInferenceMs ?? recognizerDiag?.lastInferenceMs;
+      if (typeof lastInf === 'number' && Number.isFinite(lastInf) && lastInf > 0) {
+        recognizerLastInferenceMs = lastInf;
+      }
+    } catch (err) {
+      console.error('Failed to fetch worker diagnostics:', err);
+    }
+    return {
+      mainDiagnostics,
+      engineDiagnostics: engineSupervisor.getDiagnostics(),
+      recognizerDiagnostics: recognizerDiag,
+      // Shape compatibility ONLY: this mirrors the WHISPER payload when
+      // Whisper is active. Field name is legacy; consumers must key on
+      // recognizerDiagnostics / recognizerKind, not this alias.
+      sherpaDiagnostics: recognizerDiag,
+      microphoneDiagnostics: {
+        // Session-correlated renderer snapshot (validated in core). `null`
+        // until an accepted snapshot arrives for the current session — never
+        // fabricated from the legacy zero counters.
+        frameDiagnostics: latestMicrophoneFrameDiagnostics,
+        microphoneIdentity: latestMicrophoneIdentity,
+        sampleRate: latestMicrophoneIdentity?.sampleRate ?? null,
+      },
+    };
+  });
 
   ipcMain.handle('save-config', (event, newConfig) => {
     const res = validateConfig(newConfig);
@@ -579,8 +888,9 @@ app.whenReady().then(() => {
           return;
         }
         const current = fsm.getState();
-        if (current === 'IDLE' && !isSessionActive && activeSessionId === null) {
+        if (canStartSession(current, isSessionActive, activeSessionId, isCleaningUp, isRecoveryInProgress)) {
           sessionCancelled = false;
+          isEngineStopAcknowledged = false;
           fsm.transition({ type: 'KEY_DOWN' });
           activeTarget = injector.captureTarget();
           const newState = fsm.getState();
@@ -590,6 +900,11 @@ app.whenReady().then(() => {
           currentSessionId++;
           activeSessionId = currentSessionId;
           isSessionActive = true;
+          // Clear immediately: diagnostics must not expose the previous
+          // session's snapshot while this new session is initializing. The
+          // completed session's snapshot was reportable until this point;
+          // the next accepted snapshot (on stop) replaces it.
+          latestMicrophoneFrameDiagnostics = null;
           audioRendererWindow?.webContents.send('start-capture', activeSessionId);
           // Engine start is readiness-gated upon 'microphone-ready' IPC handshake
         } else if (current === 'LISTENING' && isHandsFreeActive) {
@@ -600,14 +915,19 @@ app.whenReady().then(() => {
           updateTrayMenu();
           mainWindow?.webContents.send('hands-free-toggle', false);
 
-          audioRendererWindow?.webContents.send('stop-capture', activeSessionId);
+          if (activeSessionId !== null && !isCleaningUp && !isRecoveryInProgress) {
+            const targetSid = activeSessionId;
+            executeAuthoritativeSessionCleanup(targetSid, false).catch(err => {
+              console.error('[Main] Error in hotkey down session cleanup:', err);
+            });
+          }
         }
       } catch (err) {
         console.error('Error on hotkey down:', err);
       }
     });
 
-    hotkey.onUp((heldMs) => {
+    hotkey.onUp(async (heldMs) => {
       try {
         const current = fsm.getState();
         if (current === 'LISTENING' && !isHandsFreeActive) {
@@ -616,7 +936,9 @@ app.whenReady().then(() => {
           mainWindow?.webContents.send('state-update', newState);
           updateTrayMenu();
 
-          audioRendererWindow?.webContents.send('stop-capture', activeSessionId);
+          if (activeSessionId !== null) {
+            await executeAuthoritativeSessionCleanup(activeSessionId, false);
+          }
         }
       } catch (err) {
         console.error('Error on hotkey up:', err);
@@ -626,8 +948,9 @@ app.whenReady().then(() => {
     hotkey.onDoubleTap(() => {
       try {
         const current = fsm.getState();
-        if (current === 'IDLE' && !isSessionActive && activeSessionId === null) {
+        if (canStartSession(current, isSessionActive, activeSessionId, isCleaningUp, isRecoveryInProgress)) {
           sessionCancelled = false;
+          isEngineStopAcknowledged = false;
           fsm.transition({ type: 'DOUBLE_TAP' });
           activeTarget = injector.captureTarget();
           const newState = fsm.getState();
@@ -638,6 +961,10 @@ app.whenReady().then(() => {
           currentSessionId++;
           activeSessionId = currentSessionId;
           isSessionActive = true;
+          // Clear immediately: diagnostics must not expose the previous
+          // session's snapshot while this new session is initializing (same
+          // as hold-to-talk). The next accepted snapshot (on stop) replaces it.
+          latestMicrophoneFrameDiagnostics = null;
           audioRendererWindow?.webContents.send('start-capture', activeSessionId);
           // Engine start is readiness-gated upon 'microphone-ready' IPC handshake
         }
@@ -646,7 +973,7 @@ app.whenReady().then(() => {
       }
     });
 
-    hotkey.onEscape(() => {
+    hotkey.onEscape(async () => {
       try {
         sessionCancelled = true;
         bufferedHypotheses = [];
@@ -658,7 +985,9 @@ app.whenReady().then(() => {
           updateTrayMenu();
           mainWindow?.webContents.send('hands-free-toggle', false);
 
-          audioRendererWindow?.webContents.send('stop-capture', activeSessionId);
+          if (activeSessionId !== null) {
+            await executeAuthoritativeSessionCleanup(activeSessionId, false);
+          }
 
           try {
             fsm.transition({ type: 'ESCAPE' });
