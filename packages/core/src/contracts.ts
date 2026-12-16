@@ -63,6 +63,13 @@ export interface TargetWindow {
 export interface Injector {
   captureTarget(): TargetWindow;
   insert(text: string, target: TargetWindow): Promise<'pasted' | 'typed' | 'clipboard-only' | 'refused'>;
+  /**
+   * Phase 3 additive (optional for compatibility): physically delete text
+   * previously inserted by this tool (used by focus-safe "scratch that").
+   * Implementations must re-check focus before deleting and fail closed.
+   * Returns true only when the full text was deleted in the target window.
+   */
+  removeText?(text: string, target: TargetWindow): Promise<boolean>;
 }
 
 export interface Slot<I, O> {

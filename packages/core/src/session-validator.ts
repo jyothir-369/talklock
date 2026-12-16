@@ -57,7 +57,7 @@ export function handleSessionStart(
   return { allowed: true, sessionId: nextSessionId };
 }
 
-export function handleWorkerMessage(currentWorkerSessionId: number | null, msg: { action: string; sessionId?: number }): { success: boolean; newWorkerSessionId: number | null } {
+export function handleWorkerMessage(currentWorkerSessionId: number | null, msg: { action: string; sessionId?: number }, lastFinalizedSessionId: number | null = null): { success: boolean; newWorkerSessionId: number | null } {
   if (msg.action === 'start') {
     if (msg.sessionId === undefined || msg.sessionId === null || currentWorkerSessionId !== null) {
       return { success: false, newWorkerSessionId: currentWorkerSessionId };
@@ -65,6 +65,24 @@ export function handleWorkerMessage(currentWorkerSessionId: number | null, msg: 
     return { success: true, newWorkerSessionId: msg.sessionId };
   }
   if (msg.action === 'stop') {
+    // Idempotent stop (mirrors worker.ts): with no active session, a stop
+    // for the just-finalized session replays success, and a stop for a
+    // never-started (newer) session is a no-op success — neither clears or
+    // fabricates state. Genuinely stale stops (older than the last
+    // finalized session, or any mismatch while a session is active) and
+    // missing ids still fail without clearing state.
+    if (currentWorkerSessionId === null) {
+      if (msg.sessionId === undefined || msg.sessionId === null) {
+        return { success: false, newWorkerSessionId: null };
+      }
+      if (msg.sessionId === lastFinalizedSessionId) {
+        return { success: true, newWorkerSessionId: null }; // duplicate stop: replay
+      }
+      if (lastFinalizedSessionId === null || msg.sessionId > lastFinalizedSessionId) {
+        return { success: true, newWorkerSessionId: null }; // never started: no-op ack
+      }
+      return { success: false, newWorkerSessionId: null }; // superseded/stale
+    }
     if (!validateWorkerStop(msg.sessionId, currentWorkerSessionId)) {
       return { success: false, newWorkerSessionId: currentWorkerSessionId }; // reject stale/missing without clearing state
     }
@@ -323,6 +341,7 @@ export async function coordinateSessionCleanup(
 }
 
 export const MAX_STARTUP_BUFFER = 500;
+export const MAX_PUSH_BUFFER = 200;
 
 export function validatePositiveIntSeq(seq: any): boolean {
   return typeof seq === 'number' && Number.isInteger(seq) && seq > 0;
@@ -330,6 +349,10 @@ export function validatePositiveIntSeq(seq: any): boolean {
 
 export function canAddToStartupBuffer(currentLength: number): boolean {
   return currentLength < MAX_STARTUP_BUFFER;
+}
+
+export function canAddToPushBuffer(currentLength: number): boolean {
+  return currentLength < MAX_PUSH_BUFFER;
 }
 
 export function sortBufferedFramesBySeq(frames: any[]): any[] {
@@ -346,6 +369,7 @@ export interface MainDiagnostics {
   duplicates: number;
   timeouts: number;
   startupBufferDrops: number;
+  pushBufferDrops?: number;
 }
 
 /**

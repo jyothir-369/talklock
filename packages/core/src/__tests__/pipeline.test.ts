@@ -35,5 +35,11 @@ describe('TextPipeline', () => {
     expect(segments[0].text).toBe('Please');
     // 'typescrip' repaired to 'TypeScript'
     expect(segments[1].text).toBe('TypeScript');
+    // Tier is set by the matcher and preserved by punctuation; raw keeps the
+    // original ASR text for audit.
+    expect(segments[1].tier).toBe('repaired');
+    expect(segments[1].raw).toBe('typescrip');
+    // A non-repaired word stays 'sure' (no manufactured repaired tiers).
+    expect(segments[0].tier).toBe('sure');
   });
 });

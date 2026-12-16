@@ -68,6 +68,12 @@ export const ConfigSchema = z.object({
     }
   }, { message: 'Invalid shortcut format: must have exactly one non-modifier key, valid modifiers, and no conflicts (Alt+Space on Windows)' }).default('Ctrl+Space'),
   handsFreeLongPauseMs: z.number().int().positive().default(3000),
+  // Phase 3 (Live Flow) additive settings. All optional with safe defaults.
+  liveStreamingEnabled: z.boolean().default(true),
+  liveMinIntervalMs: z.number().int().positive().default(250),
+  liveSnapshotMinAudioMs: z.number().int().positive().default(1200),
+  liveSnapshotGrowthMs: z.number().int().positive().default(800),
+  latencyGateMinUtterances: z.number().int().positive().default(30),
   microphone: z.string().default('default'),
   modelPath: z.string().default('./models/streaming-zipformer'),
   noiseCleanerEnabled: z.boolean().default(false),

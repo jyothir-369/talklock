@@ -11,6 +11,12 @@ describe('Config Validation', () => {
       expect(res.data.voiceLockEnabled).toBe(false);
       expect(res.data.punctuationModelEnabled).toBe(false);
       expect(res.data.handsFreeLongPauseMs).toBe(3000);
+      // Phase 3 additive defaults.
+      expect(res.data.liveStreamingEnabled).toBe(true);
+      expect(res.data.liveMinIntervalMs).toBe(250);
+      expect(res.data.liveSnapshotMinAudioMs).toBe(1200);
+      expect(res.data.liveSnapshotGrowthMs).toBe(800);
+      expect(res.data.latencyGateMinUtterances).toBe(30);
     }
   });
 
