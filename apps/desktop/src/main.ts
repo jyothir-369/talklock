@@ -2,7 +2,7 @@ import { app, BrowserWindow, Tray, Menu, ipcMain, session, dialog } from 'electr
 import * as path from 'path';
 import * as fs from 'fs';
 import { z } from 'zod';
-import { SessionStateMachine, validateConfig, Config, handleMicrophoneStopped, executeMicrophoneStoppedHandler, handleMicrophoneReady, handleEngineFailure, validateAudioFrame, canProcessMicrophoneReady, canStartSession, validateRendererCleanup, handleEngineErrorRecoveryWithTimeout, coordinateSessionCleanup, handleMicrophoneFrameDiagnostics, MicrophoneFrameDiagnostics, TextPipeline, MAX_STARTUP_BUFFER, canAddToStartupBuffer, sortBufferedFramesBySeq, computeBoundedAckTimeoutMs } from '@talklock/core';
+import { SessionStateMachine, validateConfig, Config, handleMicrophoneStopped, executeMicrophoneStoppedHandler, handleMicrophoneReady, handleEngineFailure, validateAudioFrame, canProcessMicrophoneReady, canStartSession, validateRendererCleanup, handleEngineErrorRecoveryWithTimeout, coordinateSessionCleanup, handleMicrophoneFrameDiagnostics, MicrophoneFrameDiagnostics, TextPipeline, StreamingInsertionManager, ScratchThatManager, LatencyTracker, MAX_STARTUP_BUFFER, MAX_PUSH_BUFFER, canAddToStartupBuffer, canAddToPushBuffer, sortBufferedFramesBySeq, computeBoundedAckTimeoutMs } from '@talklock/core';
 import { EngineSupervisor } from '@talklock/engine';
 import { RealHotkeySource, RealInjector, checkShortcutConflict } from '@talklock/platform';
 
@@ -234,6 +234,32 @@ function openSetupWindow() {
   setupWindow.loadFile(path.join(__dirname, 'setup.html'));
 }
 
+/**
+ * Minimal tray/hands-free bridge. `updateTrayMenu` is called from session
+ * code defined below inside `app.whenReady`; the mutable session state it
+ * needs (active target, cleanup entry point) is registered there so this
+ * top-level function never references not-yet-declared locals (the previous
+ * file declared `activeTarget`/`executeAuthoritativeSessionCleanup` with
+ * `let`/`const` AFTER this function, which would have been a TDZ/runtime
+ * error in the tray click handler).
+ */
+interface HandsFreeTrayHooks {
+  isSessionActive: () => boolean;
+  getActiveSessionId: () => number | null;
+  isCleaningUp: () => boolean;
+  isRecoveryInProgress: () => boolean;
+  /** Start a latched hands-free session (owns id increment, target capture, capture start). */
+  startHandsFree: () => void;
+  /** Stop the latched session via authoritative cleanup. */
+  stopHandsFree: () => void;
+}
+
+let handsFreeTrayHooks: HandsFreeTrayHooks | null = null;
+
+function setHandsFreeTrayHooks(hooks: HandsFreeTrayHooks): void {
+  handsFreeTrayHooks = hooks;
+}
+
 function updateTrayMenu() {
   const contextMenu = Menu.buildFromTemplate([
     { label: `Status: ${fsm.getState()}${isHandsFreeActive ? ' [HF]' : ''}`, enabled: false },
@@ -241,9 +267,31 @@ function updateTrayMenu() {
     {
       label: isHandsFreeActive ? 'Stop Hands-Free' : 'Start Hands-Free',
       click: () => {
-        isHandsFreeActive = !isHandsFreeActive;
-        mainWindow?.webContents.send('hands-free-toggle', isHandsFreeActive);
-        updateTrayMenu();
+        const hooks = handsFreeTrayHooks;
+        if (!hooks) {
+          console.warn('[Main] Hands-free tray hooks not registered yet; ignoring tray toggle.');
+          return;
+        }
+        if (isHandsFreeActive) {
+          // Stop: end the latched session properly (cleanup + final tail).
+          hooks.stopHandsFree();
+          return;
+        }
+        // Start: latch via the FSM exactly like a double-tap. Previously the
+        // tray only flipped a boolean without starting capture, so
+        // "Start Hands-Free" never actually listened.
+        if (canStartSession(fsm.getState(), hooks.isSessionActive(), hooks.getActiveSessionId(), hooks.isCleaningUp(), hooks.isRecoveryInProgress())) {
+          try {
+            fsm.transition({ type: 'DOUBLE_TAP' });
+          } catch {
+            return;
+          }
+          isHandsFreeActive = true;
+          hooks.startHandsFree();
+          mainWindow?.webContents.send('state-update', fsm.getState());
+          mainWindow?.webContents.send('hands-free-toggle', true);
+          updateTrayMenu();
+        }
       }
     },
     { label: 'Open Settings...', click: () => openSettingsWindow() },
@@ -309,8 +357,54 @@ app.whenReady().then(() => {
   // counted on push (frame-ack path + startup-buffer flush), NOT derived
   // from frames still pending at stop time (normally empty by then).
   let sessionAudioDurationMs = 0;
-  // True once the current session's insertion has happened (exactly-once).
+  // True once the current session's FINAL tail insertion has happened
+  // (exactly-once). Phase 3 stable batches inserted mid-session are tracked
+  // separately by the streaming manager and never re-inserted.
   let sessionInserted = false;
+
+  // ---- Phase 3 (Live Flow) state -------------------------------------------
+  // Live streaming manager (stable-word batches + scratch records). Created
+  // fresh per session in beginLiveSession() so no state leaks across sessions.
+  const phase3Config = loadConfig();
+  const latencyTracker = new LatencyTracker(phase3Config.latencyGateMinUtterances ?? 30);
+  let streamingManager: StreamingInsertionManager | null = null;
+  let sessionLatency: { t0: number; t1?: number; t2?: number; t3?: number; t4?: number } | null = null;
+  // Text already inserted live this session (for incremental history).
+  let liveInsertedText = '';
+  // Insertion serialization: batches are inserted strictly in order; a batch
+  // arriving while a previous insert is in flight waits its turn. This is an
+  // ordering queue, NOT a state-driving timer.
+  let insertionChain: Promise<unknown> = Promise.resolve();
+  // Long-pause endpointing in hands-free mode: timestamp of the last
+  // hypothesis activity; checked from real events (hypotheses), never a
+  // free-running timer that invents state.
+  let lastHypothesisActivityMs: number | null = null;
+
+  function beginLiveSession(): void {
+    const cfg = loadConfig();
+    streamingManager = new StreamingInsertionManager(
+      new TextPipeline(),
+      cfg.liveMinIntervalMs ?? 250,
+      new ScratchThatManager(),
+    );
+    sessionLatency = { t0: performance.now() };
+    liveInsertedText = '';
+    insertionChain = Promise.resolve();
+    lastHypothesisActivityMs = performance.now();
+  }
+
+  function finishLiveSession(): void {
+    // Record exactly one latency sample per utterance that produced audio.
+    if (sessionLatency && (sessionLatency.t1 !== undefined || sessionLatency.t4 !== undefined)) {
+      latencyTracker.record({ ...sessionLatency });
+    }
+    streamingManager = null;
+    sessionLatency = null;
+    lastHypothesisActivityMs = null;
+  }
+
+  // Tray hooks are registered further below, after
+  // executeAuthoritativeSessionCleanup is initialized (TDZ-safe).
 
   const mainDiagnostics = {
     acknowledgements: {
@@ -324,6 +418,7 @@ app.whenReady().then(() => {
     duplicates: 0,
     timeouts: 0,
     startupBufferDrops: 0,
+    pushBufferDrops: 0,
   };
 
   // Latest accepted renderer frame-diagnostics snapshot, correlated to a
@@ -332,6 +427,53 @@ app.whenReady().then(() => {
   // from a previous session are never reported as current.
   let latestMicrophoneFrameDiagnostics: MicrophoneFrameDiagnostics | null = null;
   let latestMicrophoneIdentity: { deviceId: string | null; label: string | null; sampleRate: number } | null = null;
+
+  /**
+   * Insert one stable batch through the real injector. The injector
+   * re-checks the focused window before every paste (fail-closed), so a
+   * focus change mid-session can never type into the wrong window: the
+   * batch is refused, dropped from live insertion, and the refuse is
+   * counted (never silently retried into a different window).
+   * Returns the inserted text ('' when refused/nothing to insert).
+   */
+  const insertStreamingBatch = async (
+    segments: { text: string }[],
+    capturedTarget: any,
+    _isFinalTail: boolean
+  ): Promise<string> => {
+    const join = (prev: string, next: string) => (prev ? `${prev} ${next}` : next);
+    const text = segments.map((s) => s.text).join(' ');
+    if (!text.trim()) return '';
+    const sid = activeSessionId;
+    const run = async (): Promise<string> => {
+      // Never insert into a dead/superseded session.
+      if (sid === null || activeSessionId !== sid) return '';
+      const target = capturedTarget || injector.captureTarget();
+      if (sessionLatency && sessionLatency.t3 === undefined) {
+        sessionLatency.t3 = performance.now();
+      }
+      const result = await injector.insert(text, target);
+      if (result === 'pasted' || result === 'typed') {
+        liveInsertedText = join(liveInsertedText, text);
+        if (sessionLatency && sessionLatency.t4 === undefined) {
+          sessionLatency.t4 = performance.now();
+        }
+        // Record AFTER success so "scratch that" can only target text that
+        // truly reached the window.
+        streamingManager?.recordInsertedBatch(segments as any, target);
+        return text;
+      }
+      // Refused (focus changed / elevated / unknown): fail-closed, drop the
+      // batch (it stays un-inserted; the final tail logic must not re-send
+      // it into a different window). Counted via mainDiagnostics.
+      mainDiagnostics.timeouts++;
+      console.warn('[Main] Live batch insertion refused (focus/elevation):', result);
+      return '';
+    };
+    // Serialize insertions in arrival order.
+    insertionChain = insertionChain.then(run, run);
+    return insertionChain as Promise<string>;
+  };
 
   const executeAuthoritativeSessionCleanup = async (targetSid: number | null, isCrashOrError: boolean, errorMessage?: string): Promise<boolean> => {
     if (targetSid === null || targetSid === undefined) {
@@ -455,6 +597,18 @@ app.whenReady().then(() => {
     const supervisorRecovery = () => {
       isEngineReady = false;
       engineStartupError = 'Session cleanup / stop timeout or failed';
+      // Bounded worker recovery: restart the child so no half-finalized
+      // worker session (unknown stop outcome) survives into the next
+      // capture. The supervisor's generation guards drop any late messages
+      // from the killed child, and session ids are monotonic, so a stale
+      // final can never be attributed to a later session. Restart failure
+      // is surfaced via engineStartupError; 'ready' re-enables capture.
+      try {
+        engineSupervisor.stop();
+        engineSupervisor.start();
+      } catch (err) {
+        console.error('[Main] Worker recovery restart failed:', err);
+      }
     };
 
     const result = await coordinateSessionCleanup(
@@ -473,36 +627,87 @@ app.whenReady().then(() => {
     );
 
     if (!result.success || result.retainLock) {
-      console.error('[Main] Authoritative session cleanup failed or timed out. Fail-closed: retaining session locks.');
-      isCleaningUp = true;
+      // Fail-closed on TEXT, recoverable on STATE. The stop outcome is
+      // unknown/failed, so this session's buffered hypotheses are DISCARDED
+      // (never inserted: no wrong-window paste, no duplicate, clipboard
+      // untouched) and the worker has been restarted by supervisorRecovery
+      // above. Session locks are then released so capture can restart.
+      // (Previously this path retained locks forever — isCleaningUp stuck
+      // true — bricking capture until app restart; that was the reported
+      // live failure's unrecoverable cascade.)
+      console.error('[Main] Authoritative session cleanup failed or timed out. Recovering: worker restarted, session discarded without insertion, locks released.');
+      try { await insertionChain; } catch {}
+      finishLiveSession();
+      activeSessionId = null;
+      isSessionActive = false;
+      isMicrophoneReady = false;
+      lastMicrophoneReadySessionId = null;
+      workerStartedSessionId = null;
+      latestMicrophoneIdentity = null;
+      sessionCancelled = false;
+      bufferedHypotheses = [];
+      sessionAudioDurationMs = 0;
+      sessionInserted = false;
+      isEngineStopAcknowledged = false;
+      isHandsFreeActive = false;
+      isCleaningUp = false;
       isRecoveryInProgress = false;
-      dialog.showErrorBox('TalkLock Error', 'Session cleanup timed out or failed. Session locks retained for safety.');
+      pushBufferFrames = [];
+      while (fsm.getState() !== 'IDLE') {
+        try {
+          fsm.transition({ type: 'ESCAPE' });
+        } catch {
+          break;
+        }
+      }
+      mainWindow?.webContents.send('state-update', fsm.getState());
+      updateTrayMenu();
+      mainWindow?.webContents.send('hands-free-toggle', false);
+      dialog.showErrorBox('TalkLock Error', 'Session cleanup failed. The engine was restarted and the session was discarded without inserting text. Please try dictating again.');
       return false;
     }
 
     if (result.success && !result.retainLock && !isCrashOrError && !sessionCancelled && !sessionInserted && bufferedHypotheses.length > 0) {
       sessionInserted = true; // exactly-once: set before awaiting the injector
       const allWords = bufferedHypotheses.flatMap(h => h.words || []);
-      const pipeline = new TextPipeline();
-      const wordList = loadWordList();
-      const segments = pipeline.process({ words: allWords, endpoint: true }, { wordList });
-      const text = segments.map(s => s.text).join(' ');
-      if (text.trim().length > 0) {
+      // Phase 3: the final hypothesis goes through the SAME live streaming
+      // pipeline (which releases the unstable tail on endpoint). Batches
+      // already inserted live are not re-inserted: the pipeline's stability
+      // rule only releases words not yet released, so the segments produced
+      // here are exactly the un-inserted tail. History records the full
+      // session text (live batches + tail).
+      const tailText = streamingManager
+        ? await insertStreamingBatch(
+            streamingManager.processHypothesis(
+              { words: allWords, endpoint: true },
+              { wordList: loadWordList() }
+            ).segmentsToInsert,
+            activeTarget,
+            /* isFinalTail */ true
+          )
+        : '';
+      // insertStreamingBatch already joined the tail into liveInsertedText
+      // on success, so the authoritative full session text IS liveInsertedText
+      // (never re-join the tail — that would duplicate it).
+      const fullText = liveInsertedText.trim();
+      void tailText;
+      if (fullText.length > 0) {
         const target = activeTarget || injector.captureTarget();
-        const insertResult = await injector.insert(text, target);
-        if (insertResult === 'pasted' || insertResult === 'typed') {
-          const history = loadHistory();
-          history.push({
-            id: Date.now().toString(),
-            timestamp: Date.now(),
-            text,
-            targetApp: target.title || 'Active Window',
-            words: allWords
-          });
-          saveHistory(history);
-        }
+        const history = loadHistory();
+        history.push({
+          id: Date.now().toString(),
+          timestamp: Date.now(),
+          text: fullText,
+          targetApp: target.title || 'Active Window',
+          words: allWords
+        });
+        saveHistory(history);
       }
     }
+    // Phase 3: drain any queued live insertions before releasing the session
+    // so no batch can land after cleanup (and into a subsequent session).
+    try { await insertionChain; } catch {}
+    finishLiveSession();
 
     // Only coordinator releases session state here!
     activeSessionId = null;
@@ -519,6 +724,7 @@ app.whenReady().then(() => {
     isHandsFreeActive = false;
     isCleaningUp = false;
     isRecoveryInProgress = false;
+    pushBufferFrames = [];
 
     while (fsm.getState() !== 'IDLE') {
       try {
@@ -541,6 +747,36 @@ app.whenReady().then(() => {
     }
     return true;
   };
+
+  // Register tray hands-free hooks now that executeAuthoritativeSessionCleanup
+  // and all session locals exist. updateTrayMenu (top-level) invokes these
+  // closures instead of referencing the locals directly.
+  setHandsFreeTrayHooks({
+    isSessionActive: () => isSessionActive,
+    getActiveSessionId: () => activeSessionId,
+    isCleaningUp: () => isCleaningUp,
+    isRecoveryInProgress: () => isRecoveryInProgress,
+    startHandsFree: () => {
+      activeTarget = injector.captureTarget();
+      currentSessionId++;
+      activeSessionId = currentSessionId;
+      isSessionActive = true;
+      beginLiveSession();
+      latestMicrophoneFrameDiagnostics = null;
+      audioRendererWindow?.webContents.send('start-capture', activeSessionId);
+    },
+    stopHandsFree: () => {
+      isHandsFreeActive = false;
+      mainWindow?.webContents.send('hands-free-toggle', false);
+      updateTrayMenu();
+      const sid = activeSessionId;
+      if (sid !== null && !isCleaningUp && !isRecoveryInProgress) {
+        void executeAuthoritativeSessionCleanup(sid, false).catch((err) => {
+          console.error('[Main] Tray hands-free stop error:', err);
+        });
+      }
+    },
+  });
 
   const handleEngineErrorOrCrash = async (errorMessage: string, isCrash: boolean) => {
     // Error propagation: an engine error for the ACTIVE session must reach
@@ -582,6 +818,21 @@ app.whenReady().then(() => {
           }
           pendingAudioFrames = pendingAudioFrames.filter(f => f.sessionId !== msg.sessionId);
         }
+        // Drain any bounded push-buffer frames held for THIS session while the
+        // supervisor was disconnected. Flushed in seq order so audio is never
+        // lost on the recovery path; a stale push buffer for another session
+        // is simply cleared (never replayed).
+        if (pushBufferFrames.length > 0) {
+          const sessionFrames = pushBufferFrames.filter(f => f.sessionId === msg.sessionId);
+          const sortedFrames = sortBufferedFramesBySeq(sessionFrames);
+          for (const frame of sortedFrames) {
+            const sentPush = engineSupervisor.send({ action: 'push', sessionId: msg.sessionId, frame });
+            if (sentPush) {
+              sessionAudioDurationMs += ((frame?.samples?.length ?? 0) / 16000) * 1000;
+            }
+          }
+          pushBufferFrames = pushBufferFrames.filter(f => f.sessionId !== msg.sessionId);
+        }
       }
     } else if (msg.event === 'stop-complete') {
       mainDiagnostics.acknowledgements.stopAcks++;
@@ -599,6 +850,74 @@ app.whenReady().then(() => {
 
       if (msg.event === 'final' && msg.hypothesis && msg.hypothesis.words) {
         bufferedHypotheses.push(msg.hypothesis);
+      }
+
+      // Phase 3 live flow: partials drive incremental stable-word insertion
+      // immediately (the final is handled by the cleanup path, which sends
+      // the endpoint hypothesis through the same pipeline).
+      if (msg.event === 'partial' && msg.hypothesis && streamingManager && !sessionCancelled) {
+        // Endpointing (hands-free long pause): silence is measured from the
+        // PREVIOUS hypothesis activity. Only a partial carrying words counts
+        // as activity; an empty partial arriving after a long silence proves
+        // the user stopped talking and triggers the stop (when latched).
+        const prevActivityMs = lastHypothesisActivityMs;
+        const hasWords = Array.isArray(msg.hypothesis.words) && msg.hypothesis.words.length > 0;
+        if (sessionLatency && sessionLatency.t1 === undefined) {
+          sessionLatency.t1 = performance.now();
+        }
+        if (hasWords) {
+          lastHypothesisActivityMs = performance.now();
+        }
+        const managerForSession = streamingManager;
+        const batch = managerForSession.processHypothesis(
+          msg.hypothesis,
+          { wordList: loadWordList() }
+        );
+        if (batch.scratchThatRequested) {
+          // "scratch that" targeting an already-inserted batch: physical
+          // removal only via the focus-safe path; refuse + notice otherwise.
+          // Bound to THIS session's manager (never a later session's).
+          void (async () => {
+            const current = injector.captureTarget();
+            const res = await managerForSession.executeScratchThat(injector, current);
+            if (res.success && res.removedText) {
+              liveInsertedText = liveInsertedText.endsWith(res.removedText)
+                ? liveInsertedText.slice(0, liveInsertedText.length - res.removedText.length).trimEnd()
+                : liveInsertedText;
+              console.log('[Main] Scratch that removed inserted text:', res.removedText);
+            } else {
+              console.warn('[Main] Scratch that refused:', res.reason);
+              dialog.showMessageBox(mainWindow!, {
+                type: 'warning',
+                message: 'TalkLock',
+                detail: res.reason || 'Scratch that was refused.',
+              }).catch(() => {});
+            }
+          })();
+        }
+        if (batch.shouldInsert && batch.segmentsToInsert.length > 0) {
+          if (sessionLatency && sessionLatency.t2 === undefined) {
+            sessionLatency.t2 = performance.now();
+          }
+          void insertStreamingBatch(batch.segmentsToInsert, activeTarget, false);
+        }
+        // Hands-free long-pause stop (checked on real hypothesis events):
+        // fires when this partial arrived after > configured silence since
+        // the last word-bearing hypothesis. Empty partials (silence) do not
+        // reset the clock, so a resumed-then-stopped user still endpoints.
+        if (
+          isHandsFreeActive &&
+          activeSessionId !== null &&
+          !isCleaningUp &&
+          !isRecoveryInProgress &&
+          prevActivityMs !== null &&
+          performance.now() - prevActivityMs > (loadConfig().handsFreeLongPauseMs ?? 3000)
+        ) {
+          const sid = activeSessionId;
+          void executeAuthoritativeSessionCleanup(sid, false).catch((err) => {
+            console.error('[Main] Long-pause cleanup error:', err);
+          });
+        }
       }
     }
   });
@@ -641,11 +960,56 @@ app.whenReady().then(() => {
       return;
     }
     if (workerStartedSessionId === activeSessionId) {
+      // Direct path: the worker has started this session. If a backlog exists
+      // (earlier frames were buffered while the supervisor was disconnected),
+      // flush it in seq order FIRST so delivery stays ordered — never send a
+      // newer frame before an older buffered one.
+      let flushedBacklog = true;
+      if (pushBufferFrames.length > 0) {
+        const backlog = sortBufferedFramesBySeq(pushBufferFrames);
+        const remaining: any[] = [];
+        let sendFailed = false;
+        for (const frame of backlog) {
+          if (sendFailed) {
+            remaining.push(frame);
+            continue;
+          }
+          const backSent = engineSupervisor.send({ action: 'push', sessionId: activeSessionId, frame });
+          if (!backSent) {
+            sendFailed = true;
+            remaining.push(frame);
+          } else {
+            sessionAudioDurationMs += ((frame?.samples?.length ?? 0) / 16000) * 1000;
+          }
+        }
+        pushBufferFrames = remaining;
+        if (pushBufferFrames.length > 0) {
+          flushedBacklog = false;
+        }
+        if (!flushedBacklog) {
+          // Still disconnected: buffer the current frame too (bounded,
+          // counted) and hold everything for the next flush.
+          if (!canAddToPushBuffer(pushBufferFrames.length)) {
+            mainDiagnostics.pushBufferDrops++;
+            console.warn('[Main] Push buffer overflow (>= 200 frames), dropping frame seq:', parseRes.data.seq);
+            return;
+          }
+          pushBufferFrames.push(parseRes.data);
+          return;
+        }
+      }
       const sent = engineSupervisor.send({ action: 'push', sessionId: activeSessionId, frame: parseRes.data });
       if (sent) {
         sessionAudioDurationMs += (parseRes.data.samples.length / 16000) * 1000;
       } else {
-        console.warn('Failed to push audio frame: engine supervisor not connected or running');
+        // Supervisor not connected: buffer bounded (MAX_PUSH_BUFFER), and
+        // count the frame loss (never silently discard).
+        if (!canAddToPushBuffer(pushBufferFrames.length)) {
+          mainDiagnostics.pushBufferDrops++;
+          console.warn('[Main] Push buffer overflow (>= 200 frames), dropping frame seq:', parseRes.data.seq);
+          return;
+        }
+        pushBufferFrames.push(parseRes.data);
       }
     } else {
       if (!canAddToStartupBuffer(pendingAudioFrames.length)) {
@@ -659,6 +1023,12 @@ app.whenReady().then(() => {
 
   let isAudioRendererReady = false;
   let pendingAudioFrames: any[] = [];
+  // Bounded push buffer for frames belonging to the current session when the
+  // worker has started this session but the supervisor is transiently
+  // disconnected (restarting after crash). Previously these frames were
+  // silently dropped. Drained on `start-complete` for the same session;
+  // discarded on session cleanup (never replayed into a later session).
+  let pushBufferFrames: any[] = [];
   let startCompleteTimeout: NodeJS.Timeout | null = null;
 
   function tryRegisterHotkey() {
@@ -702,6 +1072,7 @@ app.whenReady().then(() => {
     latestMicrophoneFrameDiagnostics = null;
     workerStartedSessionId = null;
     pendingAudioFrames = [];
+    pushBufferFrames = [];
     sessionAudioDurationMs = 0;
     sessionInserted = false;
     if (startCompleteTimeout) clearTimeout(startCompleteTimeout);
@@ -793,6 +1164,10 @@ app.whenReady().then(() => {
     }
     return {
       mainDiagnostics,
+      // Phase 3 latency report (t0..t4): real measurements only. `passed` is
+      // false until >= latencyGateMinUtterances utterances are recorded and
+      // the section 6 thresholds are met — never fabricated.
+      latencyReport: latencyTracker.getReport(),
       engineDiagnostics: engineSupervisor.getDiagnostics(),
       recognizerDiagnostics: recognizerDiag,
       // Shape compatibility ONLY: this mirrors the WHISPER payload when
@@ -868,6 +1243,8 @@ app.whenReady().then(() => {
     saveConfig(loadConfig()); // saves defaults and login item
   });
 
+  // NOTE: tray hooks registered above close over this variable; they are only
+  // invoked from tray clicks after whenReady has finished, so TDZ cannot fire.
   let activeTarget: any = null;
 
   function registerHotkey(shortcut: string) {
@@ -900,6 +1277,8 @@ app.whenReady().then(() => {
           currentSessionId++;
           activeSessionId = currentSessionId;
           isSessionActive = true;
+          // Phase 3: fresh live-flow state (streaming manager + t0) per session.
+          beginLiveSession();
           // Clear immediately: diagnostics must not expose the previous
           // session's snapshot while this new session is initializing. The
           // completed session's snapshot was reportable until this point;
@@ -952,6 +1331,10 @@ app.whenReady().then(() => {
           sessionCancelled = false;
           isEngineStopAcknowledged = false;
           fsm.transition({ type: 'DOUBLE_TAP' });
+          // Phase 3 fix: the double-tap LATCHES hands-free. Previously
+          // isHandsFreeActive was never set here, so key-up ended the
+          // session immediately and hands-free never engaged.
+          isHandsFreeActive = true;
           activeTarget = injector.captureTarget();
           const newState = fsm.getState();
           mainWindow?.webContents.send('state-update', newState);
@@ -961,12 +1344,22 @@ app.whenReady().then(() => {
           currentSessionId++;
           activeSessionId = currentSessionId;
           isSessionActive = true;
+          // Phase 3: fresh live-flow state (streaming manager + t0) per session.
+          beginLiveSession();
           // Clear immediately: diagnostics must not expose the previous
           // session's snapshot while this new session is initializing (same
           // as hold-to-talk). The next accepted snapshot (on stop) replaces it.
           latestMicrophoneFrameDiagnostics = null;
           audioRendererWindow?.webContents.send('start-capture', activeSessionId);
           // Engine start is readiness-gated upon 'microphone-ready' IPC handshake
+        } else if (current === 'LISTENING' && isHandsFreeActive) {
+          // Double-tap while already latched toggles hands-free OFF (stop).
+          void (async () => {
+            const sid = activeSessionId;
+            if (sid !== null) {
+              await executeAuthoritativeSessionCleanup(sid, false);
+            }
+          })();
         }
       } catch (err) {
         console.error('Error on double tap:', err);
@@ -977,6 +1370,7 @@ app.whenReady().then(() => {
       try {
         sessionCancelled = true;
         bufferedHypotheses = [];
+        pushBufferFrames = [];
         const current = fsm.getState();
         if (current === 'LISTENING' || current === 'ARMED' || current === 'LOCKED') {
           fsm.transition({ type: 'ESCAPE' });

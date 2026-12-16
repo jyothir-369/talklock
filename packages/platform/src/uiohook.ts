@@ -16,6 +16,7 @@ function stubKeys() {
     Ctrl: 29,
     V: 47,
     Meta: 125,
+    Backspace: 14,
   };
 }
 

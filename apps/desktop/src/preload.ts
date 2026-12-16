@@ -1,5 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+/**
+ * Narrow read-only diagnostics extraction (pure, unit-tested): returns ONLY
+ * the requested slice of the main-process `get-diagnostics` payload, or
+ * `null` when that slice is unavailable. Unrelated diagnostics
+ * (engine/recognizer internals, microphone identity) are never forwarded
+ * through these accessors, and no mutation capability is exposed — the
+ * channel is invoke-only in this direction.
+ */
+export function extractDiagnosticsSlice(diagnostics: any, key: string): any | null {
+  if (!diagnostics || typeof diagnostics !== 'object') return null;
+  const slice = diagnostics[key];
+  return slice === undefined ? null : slice;
+}
+
 contextBridge.exposeInMainWorld('talklockAPI', {
   getConfig: () => ipcRenderer.invoke('get-config'),
   saveConfig: (config: any) => ipcRenderer.invoke('save-config', config),
@@ -93,9 +107,26 @@ contextBridge.exposeInMainWorld('talklockAPI', {
   getMicrophoneDiagnostics: async () => {
     try {
       const diagnostics = await ipcRenderer.invoke('get-diagnostics');
-      return diagnostics?.microphoneDiagnostics ?? null;
+      return extractDiagnosticsSlice(diagnostics, 'microphoneDiagnostics');
     } catch (err) {
       console.error('[Preload] Failed to fetch microphone diagnostics:', err);
+      return null;
+    }
+  },
+  /**
+   * Read-only Phase 3 latency-evidence API. Returns main's real
+   * `latencyReport` (t0..t4 statistics + section 6 gate) unchanged, or
+   * `null` if unavailable. Until >=30 live utterances are recorded the
+   * report itself carries null statistics / 'insufficient-data' — that
+   * explicit unavailable-data state is passed through, never replaced
+   * with fabricated numbers. No mutation capability is exposed.
+   */
+  getLatencyDiagnostics: async () => {
+    try {
+      const diagnostics = await ipcRenderer.invoke('get-diagnostics');
+      return extractDiagnosticsSlice(diagnostics, 'latencyReport');
+    } catch (err) {
+      console.error('[Preload] Failed to fetch latency diagnostics:', err);
       return null;
     }
   },

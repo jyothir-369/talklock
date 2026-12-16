@@ -18,7 +18,7 @@ vi.mock('electron', () => ({
   }
 }));
 
-describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
+describe('Platform Package - Phase 2 Hardening & Regression Tests', () => {
   it('FakeHotkeySource fires down and up events', () => {
     const hotkey = new FakeHotkeySource();
     let downFired = false;
@@ -51,6 +51,77 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
     expect(() => new RealHotkeySource('Ctrl+F5')).not.toThrow();
   });
 
+  it('RealHotkeySource handles double-tap events within 300ms threshold', () => {
+    const hotkey = new RealHotkeySource('Ctrl+Space');
+    let doubleTapCount = 0;
+    hotkey.onDoubleTap(() => { doubleTapCount++; });
+    hotkey.start();
+
+    // First press
+    (uIOhook as any).emit('keydown', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+    (uIOhook as any).emit('keyup', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+
+    // Second press immediately (within 300ms)
+    (uIOhook as any).emit('keydown', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+    expect(doubleTapCount).toBe(1);
+
+    hotkey.stop();
+  });
+
+  it('RealHotkeySource handles Escape key events', () => {
+    const hotkey = new RealHotkeySource('Ctrl+Space');
+    let escapeFired = false;
+    hotkey.onEscape(() => { escapeFired = true; });
+    hotkey.start();
+
+    (uIOhook as any).emit('keydown', { keycode: UiohookKey.Escape, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false });
+    expect(escapeFired).toBe(true);
+
+    hotkey.stop();
+  });
+
+  it('RealHotkeySource suppresses duplicate/autorepeat keydown events when already pressed', () => {
+    const hotkey = new RealHotkeySource('Ctrl+Space');
+    let downCount = 0;
+    hotkey.onDown(() => { downCount++; });
+    hotkey.start();
+
+    // Send multiple keydown events without keyup in between
+    (uIOhook as any).emit('keydown', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+    (uIOhook as any).emit('keydown', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+    (uIOhook as any).emit('keydown', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+    expect(downCount).toBe(1);
+
+    // Release key
+    (uIOhook as any).emit('keyup', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+
+    // Next press should fire again
+    (uIOhook as any).emit('keydown', { keycode: UiohookKey.Space, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
+    expect(downCount).toBe(2);
+
+    hotkey.stop();
+  });
+
+  it('RealHotkeySource registers and cleans up event listeners cleanly on repeated start/stop without listener leaks', () => {
+    const hotkey = new RealHotkeySource('Ctrl+Space');
+    const initialKeydownCount = uIOhook.listenerCount('keydown');
+    const initialKeyupCount = uIOhook.listenerCount('keyup');
+
+    hotkey.start();
+    expect(uIOhook.listenerCount('keydown')).toBe(initialKeydownCount + 1);
+    expect(uIOhook.listenerCount('keyup')).toBe(initialKeyupCount + 1);
+
+    hotkey.start(); // idempotent start
+    expect(uIOhook.listenerCount('keydown')).toBe(initialKeydownCount + 1);
+
+    hotkey.stop();
+    expect(uIOhook.listenerCount('keydown')).toBe(initialKeydownCount);
+    expect(uIOhook.listenerCount('keyup')).toBe(initialKeyupCount);
+
+    hotkey.stop(); // idempotent stop
+    expect(uIOhook.listenerCount('keydown')).toBe(initialKeydownCount);
+  });
+
   it('FakeInjector records inserted history', async () => {
     const injector = new FakeInjector();
     const target = injector.captureTarget();
@@ -63,29 +134,66 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
   });
 
   it('RealInjector refuses injection if focus changes (mismatched window id)', async () => {
-    const injector = new RealInjector();
-    const target = { title: 'Test Window', id: 999999, owner: { name: 'test.exe', path: 'C:/test/test.exe' } };
-    const result = await injector.insert('test text', target);
-    expect(result).toBe('refused');
+    const activeWindow = await import('active-win');
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValueOnce({
+      title: 'Notepad',
+      id: 1234,
+      owner: { name: 'notepad.exe', path: 'C:/Windows/notepad.exe' }
+    } as any).mockReturnValueOnce({
+      title: 'Other Window',
+      id: 5678,
+      owner: { name: 'other.exe', path: 'C:/Windows/other.exe' }
+    } as any);
+
+    try {
+      const injector = new RealInjector();
+      const target = injector.captureTarget();
+      const result = await injector.insert('test text', target);
+      expect(result).toBe('refused');
+    } finally {
+      syncSpy.mockRestore();
+    }
   });
 
   it('RealInjector fails closed for unknown focus (id 0 or undefined)', async () => {
-    const injector = new RealInjector();
-    const targetZero = { title: 'Zero', id: 0, owner: { name: 'app.exe', path: 'C:/app.exe' } };
-    const res = await injector.insert('test', targetZero);
-    expect(res).toBe('refused');
+    const activeWindow = await import('active-win');
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValue({
+      title: 'Zero',
+      id: 0,
+      owner: { name: 'app.exe', path: 'C:/app.exe' }
+    } as any);
+
+    try {
+      const injector = new RealInjector();
+      const targetZero = { title: 'Zero', id: 0, owner: { name: 'app.exe', path: 'C:/app.exe' } };
+      const res = await injector.insert('test', targetZero);
+      expect(res).toBe('refused');
+    } finally {
+      syncSpy.mockRestore();
+    }
   });
 
   it('RealInjector refuses injection into elevated system32 paths or consent.exe', async () => {
-    const injector = new RealInjector();
-    const currentTarget = injector.captureTarget();
-    const elevatedTarget = {
-      ...currentTarget,
+    const activeWindow = await import('active-win');
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValue({
       title: 'System Prompt',
+      id: 1234,
       owner: { name: 'consent.exe', path: 'C:/Windows/System32/consent.exe' }
-    };
-    const res = await injector.insert('elevated', elevatedTarget);
-    expect(res).toBe('refused');
+    } as any);
+
+    try {
+      const injector = new RealInjector();
+      const currentTarget = injector.captureTarget();
+      const elevatedTarget = {
+        ...currentTarget,
+        title: 'System Prompt',
+        owner: { name: 'consent.exe', path: 'C:/Windows/System32/consent.exe' }
+      };
+      const res = await injector.insert('elevated', elevatedTarget);
+      expect(res).toBe('refused');
+    } finally {
+      syncSpy.mockRestore();
+    }
   });
 
   it('checkShortcutConflict warns about Alt+Space on Windows and approves Ctrl+Space', () => {
@@ -99,7 +207,6 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
     expect(otherWarning).toBeUndefined();
   });
 
-  /* Real-Injector Controlled Mock Tests */
   it('RealHotkeySource correctly maps digits and F-keys with exact uIOhook enum assertion and event simulation', () => {
     const hkDigit = new RealHotkeySource('Ctrl+1');
     expect(hkDigit).toBeDefined();
@@ -151,30 +258,45 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
   }, 30000);
 
   it('RealInjector refuses injection into strengthened elevated window targets (mmc.exe, admin powershell)', async () => {
-    const injector = new RealInjector();
-    const currentTarget = injector.captureTarget();
-    const elevatedMmc = {
-      ...currentTarget,
+    const activeWindow = await import('active-win');
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValue({
       title: 'Computer Management',
+      id: 1234,
       owner: { name: 'mmc.exe', path: 'C:/Windows/System32/mmc.exe' }
-    };
-    const resMmc = await injector.insert('elevated', elevatedMmc);
-    expect(resMmc).toBe('refused');
+    } as any);
 
-    const adminPs = {
-      ...currentTarget,
-      title: 'Administrator: Windows PowerShell',
-      owner: { name: 'powershell.exe', path: 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe' }
-    };
-    const resPs = await injector.insert('elevated', adminPs);
-    expect(resPs).toBe('refused');
+    try {
+      const injector = new RealInjector();
+      const currentTarget = injector.captureTarget();
+      const elevatedMmc = {
+        ...currentTarget,
+        title: 'Computer Management',
+        owner: { name: 'mmc.exe', path: 'C:/Windows/System32/mmc.exe' }
+      };
+      const resMmc = await injector.insert('elevated', elevatedMmc);
+      expect(resMmc).toBe('refused');
+
+      syncSpy.mockReturnValue({
+        title: 'Administrator: Windows PowerShell',
+        id: 1234,
+        owner: { name: 'powershell.exe', path: 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe' }
+      } as any);
+
+      const adminPs = {
+        ...currentTarget,
+        title: 'Administrator: Windows PowerShell',
+        owner: { name: 'powershell.exe', path: 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe' }
+      };
+      const resPs = await injector.insert('elevated', adminPs);
+      expect(resPs).toBe('refused');
+    } finally {
+      syncSpy.mockRestore();
+    }
   });
 
   it('RealHotkeySource handles startup failure and supports retry', () => {
     const hotkey = new RealHotkeySource('Ctrl+Space');
-
     if (process.platform === 'linux' || process.env.CI) {
-      // Mirrors hotkey.ts: uIOhook.start() failure is swallowed (isRunning=false, listeners removed) on Linux or CI, so start() does not throw
       expect(() => hotkey.start()).not.toThrow();
       hotkey.stop();
     } else {
@@ -192,41 +314,51 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
   });
 
   it('RealInjector fails closed when window metadata is missing or invalid', async () => {
-    const injector = new RealInjector();
-    const target = injector.captureTarget();
-
-    // Mock activeWindow.sync to return window with missing owner path/name
     const activeWindow = await import('active-win');
-    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValue({
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValueOnce({
+      title: 'Valid Window',
+      id: 1234,
+      owner: { name: 'app.exe', path: 'C:/app.exe' }
+    } as any).mockReturnValueOnce({
       title: 'Missing Owner',
-      id: target.id,
+      id: 1234,
       owner: { name: '', path: '' }
     } as any);
 
-    const res = await injector.insert('test missing metadata', target);
-    expect(res).toBe('refused');
-    syncSpy.mockRestore();
+    try {
+      const injector = new RealInjector();
+      const target = injector.captureTarget();
+
+      const res = await injector.insert('test missing metadata', target);
+      expect(res).toBe('refused');
+    } finally {
+      syncSpy.mockRestore();
+    }
   });
 
   it('RealInjector throws on clipboard restoration failure', async () => {
-    (global as any).__failRestore = true;
-    const injector = new RealInjector();
-    const target = injector.captureTarget();
+    const activeWindow = await import('active-win');
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValue({
+      title: 'Notepad',
+      id: 1234,
+      owner: { name: 'notepad.exe', path: 'C:/Windows/notepad.exe' }
+    } as any);
 
-    if (process.platform === 'linux') {
-      // On Linux, the injector returns 'refused' instead of throwing due to focus check
-      const res = await injector.insert('test restore fail', target);
-      expect(res).toBe('refused');
-    } else {
+    try {
+      (global as any).__failRestore = true;
+      const injector = new RealInjector();
+      const target = injector.captureTarget();
+
       await expect(injector.insert('test restore fail', target)).rejects.toThrow(/Clipboard restoration failed/);
+    } finally {
+      (global as any).__failRestore = false;
+      syncSpy.mockRestore();
     }
-    (global as any).__failRestore = false;
   });
 
   it('loadUiohook permits the stub only in explicit test/CI environments', () => {
     const failingLoader = () => { throw new Error('dlopen failed'); };
 
-    // Explicit test/CI markers permit the stub even when the native load would fail
     for (const env of [{ VITEST: 'true' }, { NODE_ENV: 'test' }, { CI: 'true' }, { CI: '1' }]) {
       expect(isExplicitTestOrCIEnvironment(env)).toBe(true);
       const loaded = loadUiohook(env, failingLoader);
@@ -235,7 +367,6 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
       expect(() => loaded.uIOhook.start()).not.toThrow();
     }
 
-    // No marker => not a test/CI environment
     expect(isExplicitTestOrCIEnvironment({})).toBe(false);
     expect(isExplicitTestOrCIEnvironment({ NODE_ENV: 'production' })).toBe(false);
     expect(isExplicitTestOrCIEnvironment({ CI: '' })).toBe(false);
@@ -247,8 +378,58 @@ describe('Platform Package - Phase 3 & Phase 2 Hardening', () => {
     expect(() => loadUiohook({}, failingLoader)).toThrow(/Fatal: Failed to load native module 'uiohook-napi'/);
     expect(() => loadUiohook({ NODE_ENV: 'production' }, failingLoader)).toThrow(/Stub substitution is forbidden in production runtime/);
 
-    // A module that loads but has the wrong shape must also fail clearly, never fall back to the stub
     expect(() => loadUiohook({}, () => ({}))).toThrow(/does not expose uIOhook\/UiohookKey/);
+  });
+
+  it('RealInjector.removeText refuses when focus changed (fail closed, no deletion)', async () => {
+    const activeWindow = await import('active-win');
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValueOnce({
+      title: 'Notepad', id: 1234, owner: { name: 'notepad.exe', path: 'C:/Windows/notepad.exe' }
+    } as any).mockReturnValueOnce({
+      title: 'Other Window', id: 5678, owner: { name: 'other.exe', path: 'C:/Windows/other.exe' }
+    } as any);
+
+    try {
+      const injector = new RealInjector();
+      const target = injector.captureTarget();
+      const result = await injector.removeText('hello', target);
+      expect(result).toBe(false);
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('RealInjector.removeText sends backspaces and never touches the clipboard', async () => {
+    const activeWindow = await import('active-win');
+    const syncSpy = vi.spyOn(activeWindow.default, 'sync').mockReturnValue({
+      title: 'Notepad', id: 1234, owner: { name: 'notepad.exe', path: 'C:/Windows/notepad.exe' }
+    } as any);
+
+    let currentClipboard = 'user-sentinel';
+    (global as any).__mockReadText = () => currentClipboard;
+    (global as any).__mockWriteText = (text: string) => { currentClipboard = text; };
+
+    // Count Backspace key taps delivered to the (test-stub) uIOhook.
+    const { uIOhook: hook, UiohookKey: keys } = await import('../uiohook.js');
+    const taps: number[] = [];
+    const origTap = (hook as any).keyTap?.bind(hook);
+    (hook as any).keyTap = (code: number) => { taps.push(code); void origTap?.(code); };
+
+    try {
+      const injector = new RealInjector();
+      const target = injector.captureTarget();
+      const ok = await injector.removeText('abcde', target);
+      expect(ok).toBe(true);
+      expect(taps).toHaveLength(5);
+      expect(taps.every((c) => c === keys.Backspace)).toBe(true);
+      // Clipboard untouched by deletion.
+      expect(currentClipboard).toBe('user-sentinel');
+    } finally {
+      if (origTap) (hook as any).keyTap = origTap;
+      delete (global as any).__mockReadText;
+      delete (global as any).__mockWriteText;
+      syncSpy.mockRestore();
+    }
   });
 
   it('loadUiohook returns the real module in production when it loads successfully', () => {
