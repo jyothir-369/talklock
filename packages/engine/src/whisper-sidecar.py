@@ -22,7 +22,10 @@ Sidecar -> Parent:
   {"id": 4, "type": "diagnostics-response", "correlationId": "diag-123", "diagnostics": {...}}
   {"id": 2, "type": "error", "stage": "push", "error": "..."}
 
-Batch-mode only (Phase 2 final-on-release): no partial/final streaming messages.
+Batch-mode only (Phase 2 final-on-release): no intrinsic streaming messages.
+Phase 3 adds stateless snapshot transcriptions ('transcribe' requests) for
+live partials: decode the supplied audio WITHOUT mutating the session buffer,
+so the final 'stop' transcript is unaffected.
 """
 
 import sys
@@ -32,7 +35,6 @@ import numpy as np
 import threading
 import time
 import argparse
-import faulthandler
 import os
 import traceback
 from typing import List, Dict, Any, Optional
@@ -54,7 +56,8 @@ class WhisperSidecar:
         language: str = 'en',
         beam_size: int = 5,
         vad_filter: bool = False,
-        condition_on_previous_text: bool = False
+        condition_on_previous_text: bool = False,
+        temperature: float = 0.0
     ):
         self.model_dir = model_dir
         self.model_name = model_name
@@ -64,6 +67,13 @@ class WhisperSidecar:
         self.beam_size = beam_size
         self.vad_filter = vad_filter
         self.condition_on_previous_text = condition_on_previous_text
+        # Fixed temperature (default 0.0 = no sampling fallback ladder).
+        # faster-whisper's DEFAULT temperature ladder [0.0, 0.2, 0.4, 0.6,
+        # 0.8, 1.0] re-decodes every low-confidence segment up to 6 times:
+        # measured 38-49s for a 16.9s clip (RTF ~2.3-2.9) vs 2.7s (RTF 0.27)
+        # with temperature=0.0, transcripts unchanged. Deterministic
+        # decoding is also what a dictation tool wants.
+        self.temperature = temperature
 
         self.model: Optional[WhisperModel] = None
         self.audio_buffer: List[np.ndarray] = []
@@ -192,9 +202,11 @@ class WhisperSidecar:
                 f"before transcribe() audioDurationS={audio_duration_s:.3f} "
                 f"samples={len(audio)} sampleRate={self.sample_rate}"
             )
+            # No faulthandler watchdog: temperature is pinned (see __init__),
+            # so inference is a single deterministic decode and cannot spin
+            # in the fallback ladder for tens of seconds. The previous 15s
+            # repeating dump only polluted stderr with stack traces.
             try:
-                faulthandler.dump_traceback_later(15, repeat=True, file=sys.stderr)
-                self._diag("faulthandler watchdog enabled intervalS=15 repeat=True")
                 # 1. Immediately before calling model.transcribe(...)
                 segments, info = self.model.transcribe(
                     audio,
@@ -202,6 +214,7 @@ class WhisperSidecar:
                     beam_size=self.beam_size,
                     vad_filter=self.vad_filter,
                     condition_on_previous_text=self.condition_on_previous_text,
+                    temperature=self.temperature,
                     word_timestamps=True
                 )
 
@@ -273,21 +286,24 @@ class WhisperSidecar:
                     f"audioDurationS={audio_duration_s:.3f}"
                 )
             finally:
-                # Always disable the watchdog after inference, incl. exceptions,
-                # so it cannot fire during (or after) subsequent requests.
-                faulthandler.cancel_dump_traceback_later()
-                self._diag("faulthandler watchdog disabled")
+                pass
 
             self.log(f"Transcription complete in {elapsed:.2f}s (RTF: {elapsed/(len(audio)/self.sample_rate):.3f}): {full_text[:100]}")
 
             # confidences are included only when Whisper reports them
             # (buildWordsFromWhisper omits conf otherwise — never fabricated).
+            # inferenceMs/audioMs are the MEASURED figures for this stop so
+            # the parent's diagnostics are consistent by construction (the
+            # TS snapshot previously reported 0/0: it never incremented its
+            # own totals, and derived "audio duration" from word spans).
             self.send({
                 "id": msg_id,
                 "type": "stop-complete",
                 "success": True,
                 "text": full_text,
-                "words": words
+                "words": words,
+                "inferenceMs": int(round(elapsed * 1000)),
+                "audioMs": int(round(audio_duration_s * 1000))
             })
 
         except Exception as e:
@@ -295,6 +311,63 @@ class WhisperSidecar:
             self.last_error = str(e)
             self.log(f"Stop error: {traceback.format_exc()}")
             self.send({"id": msg_id, "type": "stop-complete", "success": False, "text": "", "words": [], "error": str(e)})
+
+    def handle_transcribe(self, msg_id: int, payload: Dict[str, Any]):
+        """Stateless snapshot transcription for Phase 3 live partials.
+
+        Decodes the supplied audio WITHOUT touching self.audio_buffer or
+        self.session_active, so the buffered session audio (and therefore the
+        final 'stop' transcript) is preserved exactly. Responds with
+        'partial-complete' carrying the same {success, text, words} shape as
+        'stop-complete'. Errors are fail-closed (success=False + error), never
+        a partial/empty success masquerading as a transcript.
+        """
+        try:
+            pcm_base64 = payload.get('pcmBase64', '')
+            if not pcm_base64:
+                self.send({"id": msg_id, "type": "partial-complete", "success": False, "text": "", "words": [], "error": "Empty snapshot audio"})
+                return
+            pcm_bytes = base64.b64decode(pcm_base64)
+            if len(pcm_bytes) % 2 != 0:
+                raise ValueError("PCM data length not multiple of 2")
+            int16_data = np.frombuffer(pcm_bytes, dtype=np.int16)
+            audio = int16_data.astype(np.float32) / 32768.0
+            if len(audio) == 0:
+                self.send({"id": msg_id, "type": "partial-complete", "success": True, "text": "", "words": []})
+                return
+
+            segments, _info = self.model.transcribe(
+                audio,
+                language=self.language,
+                beam_size=self.beam_size,
+                vad_filter=self.vad_filter,
+                condition_on_previous_text=self.condition_on_previous_text,
+                temperature=self.temperature,
+                word_timestamps=True
+            )
+            words = []
+            full_text_parts = []
+            for segment in segments:
+                full_text_parts.append(segment.text)
+                if segment.words:
+                    for w in segment.words:
+                        word = {"text": w.word.strip(), "startMs": int(w.start * 1000), "endMs": int(w.end * 1000)}
+                        if w.probability is not None:
+                            word["conf"] = float(w.probability)
+                        words.append(word)
+            full_text = " ".join(full_text_parts).strip()
+            self.send({
+                "id": msg_id,
+                "type": "partial-complete",
+                "success": True,
+                "text": full_text,
+                "words": words
+            })
+        except Exception as e:
+            self.errors += 1
+            self.last_error = str(e)
+            self.log(f"Transcribe (snapshot) error: {traceback.format_exc()}")
+            self.send({"id": msg_id, "type": "partial-complete", "success": False, "text": "", "words": [], "error": str(e)})
 
     def handle_diagnostics(self, msg_id: int, payload: Dict[str, Any]):
         """Handle diagnostics request."""
@@ -362,6 +435,8 @@ class WhisperSidecar:
                 self.handle_push(msg_id, msg)
             elif msg_type == 'stop':
                 self.handle_stop(msg_id)
+            elif msg_type == 'transcribe':
+                self.handle_transcribe(msg_id, msg)
             elif msg_type == 'get-diagnostics':
                 self.handle_diagnostics(msg_id, msg)
             else:
@@ -379,6 +454,7 @@ def main():
     parser.add_argument('--beam-size', type=int, default=5, help='Beam size')
     parser.add_argument('--vad-filter', action='store_true', help='Enable VAD filter')
     parser.add_argument('--condition-on-previous-text', action='store_true', help='Condition on previous text')
+    parser.add_argument('--temperature', type=float, default=0.0, help='Decode temperature; 0.0 disables the sampling fallback ladder (single deterministic decode)')
 
     args = parser.parse_args()
 
@@ -390,7 +466,8 @@ def main():
         language=args.language,
         beam_size=args.beam_size,
         vad_filter=args.vad_filter,
-        condition_on_previous_text=args.condition_on_previous_text
+        condition_on_previous_text=args.condition_on_previous_text,
+        temperature=args.temperature
     )
 
     try:

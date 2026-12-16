@@ -103,8 +103,21 @@ export function computeInferenceTimeoutMs(audioDurationMs: number, lastInference
 /**
  * Whisper Small INT8 recognizer implementing the existing Recognizer contract.
  * Phase 2 behavior: buffers audio in memory, transcribes on stop() (async).
- * Never emits partials; emits exactly one final Hypothesis with endpoint=true.
+ * Emits exactly one final Hypothesis with endpoint=true.
  * Silence/empty input emits no words and causes no insertion.
+ *
+ * Phase 3 (Live Flow): additionally emits NON-endpoint partial hypotheses from
+ * serialized, single-flight snapshot transcriptions of the audio accumulated
+ * so far (Whisper has no intrinsic streaming; snapshots are stateless
+ * re-decodes that never mutate the session buffer used for the final). The
+ * trailing word of every partial is held back (dropped) because it is still
+ * being spoken and its text/timing is the most likely to flicker — this is
+ * what lets the core two-update stable-word rule work on real agreement.
+ * Snapshots are fail-soft: a snapshot failure skips that update (the final
+ * transcript is never affected). Disabled by TALKLOCK_LIVE_STREAMING=false
+ * (restores exact Phase 2 batch-only behavior). A snapshot in flight is
+ * joined (never duplicated) by doStopAsync, which waits for it before the
+ * final inference so the sidecar's JSONL stays strictly ordered.
  */
 export class WhisperRecognizer implements Recognizer {
   private sidecar: WhisperSidecar;
@@ -115,8 +128,37 @@ export class WhisperRecognizer implements Recognizer {
   private running = false;
   private audioBuffers: Float32Array[] = [];
   private totalSamples = 0;
-  private readonly MAX_UTTERANCE_MS = 60_000;
-  private readonly MAX_UTTERANCE_SAMPLES = 16000 * 60; // 60 seconds at 16kHz
+  /**
+   * Continuous-dictation segmentation (2026-12-15). The old hard 60 s
+   * utterance cap rejected frames mid-dictation. Instead, audio is decoded
+   * and COMMITTED incrementally at safe boundaries (detected pause or a
+   * maximum segment length): committed words are emitted as cumulative
+   * hypotheses with absolute timestamps, and only the uncommitted tail plus
+   * a short overlap carry stays buffered. Memory is therefore bounded by
+   * the segment window (~20 s target, 120 s hard backstop), NOT by session
+   * length — a 10-minute (or longer) session keeps the same footprint.
+   * See SEGMENT_* constants and maybeCommitSegment() below.
+   */
+  private readonly MAX_UTTERANCE_MS = 120_000; // hard backstop per UNCOMMITTED segment (not per session)
+  private readonly MAX_UTTERANCE_SAMPLES = 16000 * 120;
+  /** Committed-segment target length once a pause boundary is available. */
+  private readonly SEGMENT_TARGET_MS = 20_000;
+  /** Commit even without a pause once audio exceeds this (no pause detected). */
+  private readonly SEGMENT_MAX_MS = 30_000;
+  /** Trailing silence that marks a safe commit boundary. */
+  private readonly SEGMENT_PAUSE_MS = 450;
+  /** Overlap audio carried into the next segment for boundary context. */
+  private readonly SEGMENT_OVERLAP_MS = 2_000;
+  /** Segments committed this session (diagnostics). */
+  private segmentsCommitted = 0;
+  /** Absolute sample offset of audioBuffers[0] within the session timeline. */
+  private bufferStartSample = 0;
+  /** Committed words: tracker independent of the stability engine in main. */
+  private committedWords: Word[] = [];
+  /** Absolute ms at which the committed timeline currently ends. */
+  private committedEndMs = 0;
+  /** Sample offset (session timeline) up to which audio was already decoded. */
+  private decodedUpToSample = 0;
   private threads: number;
   private modelDir: string;
   private pythonExecutable: string;
@@ -154,6 +196,24 @@ export class WhisperRecognizer implements Recognizer {
   private lastInferenceMs = 0;
   private sessionCounter = 0;
   private activeSessionToken = 0;
+
+  // Phase 3 live-partial snapshot state. Env-gated (default on); set
+  // TALKLOCK_LIVE_STREAMING=false to restore Phase 2 batch-only behavior.
+  private readonly liveStreamingEnabled =
+    process.env.TALKLOCK_LIVE_STREAMING !== 'false';
+  private snapshotInFlight: Promise<void> | null = null;
+  /** In-flight segment commit (continuous dictation); single-flight with snapshots. */
+  private commitInFlight: Promise<void> | null = null;
+  private lastSnapshotSamples = 0;
+  private partialsEmitted = 0;
+  private snapshotFailures = 0;
+  private firstPartialMs: number | null = null;
+  /** Minimum accumulated audio (ms) before the first snapshot is attempted. */
+  private readonly SNAPSHOT_MIN_AUDIO_MS = 1200;
+  /** New-audio growth (ms) required between snapshots (bounds CPU cost). */
+  private readonly SNAPSHOT_GROWTH_MS = 800;
+  /** performance.now() at the latest start() (capture-to-first-result epoch). */
+  private sessionStartPerfMs = 0;
 
   constructor(threads = 2, customModelDir?: string, customPython?: string, options?: { testEnvOverride?: boolean }) {
     this.threads = threads;
@@ -261,6 +321,22 @@ export class WhisperRecognizer implements Recognizer {
     this.gapSeqs = 0;
     this.lastStage = 'start';
     this.releaseToInsertionMs = null;
+    // Phase 3: reset live-partial snapshot state for the new session. An
+    // in-flight snapshot from a previous session is token-guarded (below)
+    // and will discard its result; never emit it into this session.
+    this.segmentsCommitted = 0;
+    this.bufferStartSample = 0;
+    this.committedWords = [];
+    this.committedEndMs = 0;
+    this.decodedUpToSample = 0;
+    this.commitInFlight = null;
+    this.lastSnapshotSamples = 0;
+    this.snapshotInFlight = null;
+    this.lastSnapshotSamples = 0;
+    this.partialsEmitted = 0;
+    this.snapshotFailures = 0;
+    this.firstPartialMs = null;
+    this.sessionStartPerfMs = performance.now();
   }
 
   push(frame: AudioFrame): void {
@@ -367,6 +443,271 @@ export class WhisperRecognizer implements Recognizer {
     this.totalAudioDurationMs += frameDurationMs;
     this.sessionAudioDurationMs += frameDurationMs;
     this.lastStage = 'push-delivered';
+
+    // Phase 3: maybe kick off a live-partial snapshot (async, single-flight,
+    // fail-soft — never throws out of push()). Continuous dictation: when the
+    // uncommitted tail reaches a safe boundary, commit it as a decoded
+    // segment (bounded memory) instead of growing toward any cap.
+    this.maybeSegment();
+    this.maybeSnapshot();
+  }
+
+  /**
+   * Continuous-dictation segmentation. Decides whether the buffered tail
+   * should be committed now: either a trailing pause (SEGMENT_PAUSE_MS of
+   * near-silence at the end, after at least SEGMENT_TARGET_MS of audio) or
+   * the hard segment maximum (SEGMENT_MAX_MS) which bounds the window even
+   * during continuous speech. Commits are single-flight with snapshots:
+   * commit and snapshot share the sidecar's strictly-ordered JSONL, so at
+   * most one stateless decode is ever in flight.
+   */
+  private maybeSegment(): void {
+    if (!this.liveStreamingEnabled || !this.running || this.stopInFlight) return;
+    if (!this.isReadySync()) return;
+    if (this.snapshotInFlight || this.commitInFlight) return;
+    const bufferedMs = (this.totalSamples / 16000) * 1000;
+    if (bufferedMs < this.SEGMENT_TARGET_MS) return;
+    const atMax = bufferedMs >= this.SEGMENT_MAX_MS;
+    if (!atMax && !this.hasTrailingPause(this.SEGMENT_PAUSE_MS)) return;
+    this.startSegmentCommit();
+  }
+
+  /** True when the last `pauseMs` of buffered audio is near-silence (RMS). */
+  private hasTrailingPause(pauseMs: number): boolean {
+    const need = Math.floor((pauseMs / 1000) * 16000);
+    if (this.totalSamples < need) return false;
+    // Walk frames from the end accumulating the trailing quiet run.
+    let quietSamples = 0;
+    for (let i = this.audioBuffers.length - 1; i >= 0; i--) {
+      const buf = this.audioBuffers[i];
+      let sumSq = 0;
+      let peak = 0;
+      for (let j = 0; j < buf.length; j++) {
+        const v = buf[j];
+        sumSq += v * v;
+        const a = Math.abs(v);
+        if (a > peak) peak = a;
+      }
+      const rms = Math.sqrt(sumSq / Math.max(1, buf.length));
+      if (rms <= 0.01 && peak <= 0.05) {
+        quietSamples += buf.length;
+        if (quietSamples >= need) return true;
+      } else {
+        break;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Decode the oldest audio (up to SEGMENT_MAX_MS) as a committed segment:
+   * take the window starting at the buffer start, decode it statelessly,
+   * keep only words ending at/before the commit boundary (re-based to
+   * absolute session time), append them to the committed timeline, emit a
+   * CUMULATIVE non-endpoint hypothesis (committed + nothing uncommitted),
+   * and retain only the SEGMENT_OVERLAP_MS carry in the buffer. Words that
+   * start inside the overlap are NOT committed here (they are decoded again
+   * with the next segment, where their full context is available); words
+   * already committed are never re-emitted as new — main's stability engine
+   * releases each committed word exactly once because cumulative prefixes
+   * only grow. Fail-soft like snapshots: a failed commit is counted and
+   * retried on the next push boundary (buffer retained, never dropped).
+   */
+  private startSegmentCommit(): void {
+    const token = this.activeSessionToken;
+    const windowSamples = Math.min(this.totalSamples, Math.floor((this.SEGMENT_MAX_MS / 1000) * 16000));
+    const window: Float32Array = this.concatenateRange(0, windowSamples);
+    const windowStartSample = this.bufferStartSample;
+    const overlapSamples = Math.floor((this.SEGMENT_OVERLAP_MS / 1000) * 16000);
+    // Commit boundary: end of window minus overlap (session-timeline samples).
+    const boundarySample = windowStartSample + windowSamples - overlapSamples;
+    const boundaryMs = (boundarySample / 16000) * 1000;
+
+    const commitPromise = (async () => {
+      try {
+        const timeoutMs = computeInferenceTimeoutMs((window.length / 16000) * 1000, this.lastInferenceMs);
+        const result = await (this.sidecar as any).transcribeSnapshot(window, timeoutMs);
+        if (token !== this.activeSessionToken || this.stopInFlight) return;
+        const decoded = buildWordsFromWhisper(result?.words ?? []);
+        const fresh: Word[] = [];
+        for (const w of decoded) {
+          const absStartMs = (windowStartSample / 16000) * 1000 + w.startMs;
+          const absEndMs = (windowStartSample / 16000) * 1000 + w.endMs;
+          // Boundary rule: commit only words FULLY before the boundary.
+          // A word straddling the boundary is left for the next segment
+          // (decoded again with overlap context) — never split, never lost.
+          if (absEndMs > boundaryMs) continue;
+          // Duplicate guard: never commit a word at/before the committed end.
+          if (absEndMs <= this.committedEndMs) continue;
+          fresh.push({ ...w, startMs: Math.round(absStartMs), endMs: Math.round(absEndMs) });
+        }
+        if (fresh.length > 0) {
+          this.committedWords.push(...fresh);
+          this.committedEndMs = fresh[fresh.length - 1].endMs;
+        }
+        this.segmentsCommitted++;
+        this.decodedUpToSample = boundarySample;
+        // Drop decoded audio; keep only the overlap carry (bounded memory).
+        // Buffer start advances to the boundary (overlap audio retained).
+        const dropSamples = Math.min(boundarySample - this.bufferStartSample, this.totalSamples);
+        this.dropFirstSamples(dropSamples);
+        if (fresh.length > 0) {
+          this.partialsEmitted++;
+          if (this.firstPartialMs === null) {
+            this.firstPartialMs = performance.now() - this.sessionStartPerfMs;
+          }
+          this.lastStage = 'segment-committed';
+          const hypothesis: Hypothesis = {
+            words: this.committedWords.map((w) => ({ ...w })),
+            endpoint: false,
+          };
+          this.callbacks.partial.forEach((cb) => cb(hypothesis));
+        }
+      } catch (err) {
+        this.snapshotFailures++;
+        console.warn('[WhisperRecognizer] Segment commit failed (buffer retained, will retry):', err);
+      } finally {
+        if (token === this.activeSessionToken) {
+          this.commitInFlight = null;
+        }
+      }
+    })();
+    this.commitInFlight = commitPromise;
+    void commitPromise.catch(() => {});
+  }
+
+  /** Concatenate buffered samples [start, start+count) without mutating the buffer. */
+  private concatenateRange(start: number, count: number): Float32Array {
+    const out = new Float32Array(count);
+    let written = 0;
+    let offset = 0;
+    for (const buf of this.audioBuffers) {
+      if (written >= count) break;
+      if (offset + buf.length <= start) { offset += buf.length; continue; }
+      const from = Math.max(0, start - offset);
+      const take = Math.min(buf.length - from, count - written);
+      out.set(buf.subarray(from, from + take), written);
+      written += take;
+      offset += buf.length;
+    }
+    return out;
+  }
+
+  /** Drop the first `n` buffered samples and advance the session-timeline origin. */
+  private dropFirstSamples(n: number): void {
+    let remaining = n;
+    while (remaining > 0 && this.audioBuffers.length > 0) {
+      const first = this.audioBuffers[0];
+      if (first.length <= remaining) {
+        remaining -= first.length;
+        this.audioBuffers.shift();
+      } else {
+        this.audioBuffers[0] = first.subarray(remaining);
+        remaining = 0;
+      }
+    }
+    this.totalSamples -= (n - remaining);
+    this.bufferStartSample += (n - remaining);
+    // Snapshot gating is relative to the buffer; reset so the next snapshot
+    // measures growth from the post-commit tail, not from session start.
+    this.lastSnapshotSamples = Math.min(this.lastSnapshotSamples, this.totalSamples);
+  }
+
+  /**
+   * Kick off a snapshot transcription of the audio accumulated so far when
+   * (a) live streaming is enabled, (b) at least SNAPSHOT_MIN_AUDIO_MS of audio
+   * exists, (c) at least SNAPSHOT_GROWTH_MS of NEW audio arrived since the
+   * last attempt, and (d) no snapshot is already in flight. Fail-soft: a
+   * failed snapshot is counted and skipped; the final never depends on it.
+   */
+  private maybeSnapshot(): void {
+    if (!this.liveStreamingEnabled || !this.running || this.stopInFlight) return;
+    if (!this.isReadySync()) return;
+    if (this.snapshotInFlight) return;
+    if (this.commitInFlight) return; // commits and snapshots share the ordered sidecar channel
+    const audioMs = (this.totalSamples / 16000) * 1000;
+    if (audioMs < this.SNAPSHOT_MIN_AUDIO_MS) return;
+    const sinceLastMs = ((this.totalSamples - this.lastSnapshotSamples) / 16000) * 1000;
+    if (this.lastSnapshotSamples > 0 && sinceLastMs < this.SNAPSHOT_GROWTH_MS) return;
+
+    const token = this.activeSessionToken;
+    this.lastSnapshotSamples = this.totalSamples;
+    const snapshot: Float32Array = this.concatenateBuffers();
+    const tSnap = performance.now();
+    void tSnap;
+
+    const snapshotPromise = (async () => {
+      try {
+        const timeoutMs = computeInferenceTimeoutMs(
+          (snapshot.length / 16000) * 1000,
+          this.lastInferenceMs
+        );
+        const result = await (this.sidecar as any).transcribeSnapshot(snapshot, timeoutMs);
+        // Staleness: a newer start() superseded this session, or stop began.
+        if (token !== this.activeSessionToken || this.stopInFlight) return;
+        const allWords = buildWordsFromWhisper(result?.words ?? []);
+        // Trailing-word holdback: the last word is still being spoken; its
+        // text/timing flickers most. Drop it from partials (the final
+        // transcript always includes it).
+        const words = allWords.length > 0 ? allWords.slice(0, -1) : allWords;
+        if (words.length === 0) return;
+        if (this.firstPartialMs === null) {
+          // Capture-to-first-result latency: from this session's start()
+          // (the capture epoch) to this first emitted partial.
+          this.firstPartialMs = performance.now() - this.sessionStartPerfMs;
+        }
+        this.partialsEmitted++;
+        this.lastStage = 'push-partial-emitted';
+        const hypothesis: Hypothesis = { words, endpoint: false };
+        this.callbacks.partial.forEach((cb) => cb(hypothesis));
+      } catch (err) {
+        this.snapshotFailures++;
+        // Fail-soft by design: log once per failure, never throw, never
+        // affect the buffered audio or the final transcription.
+        console.warn('[WhisperRecognizer] Snapshot partial failed (skipped):', err);
+      } finally {
+        // Identity-checked clear: a stale snapshot finishing after a new
+        // session started must never clear the NEW session's in-flight
+        // snapshot promise (that would break single-flight ordering).
+        if (token === this.activeSessionToken) {
+          this.snapshotInFlight = null;
+        }
+        void tSnap;
+      }
+    })();
+    this.snapshotInFlight = snapshotPromise;
+    // Never let the fire-and-forget promise become an unhandled rejection.
+    void snapshotPromise.catch(() => {});
+  }
+
+  private concatenateBuffers(): Float32Array {
+    const out = new Float32Array(this.totalSamples);
+    let offset = 0;
+    for (const buf of this.audioBuffers) {
+      out.set(buf, offset);
+      offset += buf.length;
+    }
+    return out;
+  }
+
+  /**
+   * Await any in-flight snapshot AND segment commit (used by doStopAsync
+   * before final inference) so the sidecar JSONL stays strictly ordered and
+   * no partial can be emitted after the final. Commits are joined in a
+   * loop: a commit finishing may have unblocked the gated snapshot path.
+   */
+  private async joinSnapshot(): Promise<void> {
+    for (;;) {
+      const pending = [this.snapshotInFlight, this.commitInFlight].filter(Boolean) as Promise<void>[];
+      if (pending.length === 0) return;
+      try {
+        await Promise.all(pending);
+      } catch {
+        // Snapshot/commit failures are fail-soft and already counted; joining
+        // only needs ordering, never propagation.
+      }
+      if (!this.snapshotInFlight && !this.commitInFlight) return;
+    }
   }
 
   on(event: 'partial' | 'final', cb: (h: Hypothesis) => void): void {
@@ -397,6 +738,10 @@ export class WhisperRecognizer implements Recognizer {
     const tStop = performance.now();
     this.running = false;
     this.lastStage = 'stop-async-start';
+    // Phase 3: join any in-flight snapshot so the sidecar's JSONL stays
+    // strictly ordered (one request at a time) and no partial can be emitted
+    // after the final. Bounded by the snapshot's own inference timeout.
+    await this.joinSnapshot();
 
     try {
       // Ensure sidecar is ready
@@ -418,21 +763,25 @@ export class WhisperRecognizer implements Recognizer {
         throw new Error('Stale Whisper finalization discarded (session superseded before inference started)');
       }
 
-      // Concatenate buffered audio
+      // Concatenate the UNCOMMITTED tail (segments already committed during
+      // continuous dictation are not re-decoded and not re-emitted).
       if (this.audioBuffers.length === 0 || this.totalSamples === 0) {
-        // Silence/empty input: emit no words, no final hypothesis
+        // Silence/empty tail: emit committed words (if any) as the final,
+        // else no words and no final hypothesis (silence behavior preserved).
         this.lastStage = 'stop-empty';
         this.releaseToInsertionMs = performance.now() - tStop;
-        return { words: [], endpoint: true };
+        if (this.committedWords.length === 0) {
+          return { words: [], endpoint: true };
+        }
+        const hypothesis: Hypothesis = { words: this.committedWords.map((w) => ({ ...w })), endpoint: true };
+        this.callbacks.final.forEach((cb) => cb(hypothesis));
+        return hypothesis;
       }
 
-      // Concatenate audio
-      const concatenated = new Float32Array(this.totalSamples);
-      let offset = 0;
-      for (const buf of this.audioBuffers) {
-        concatenated.set(buf, offset);
-        offset += buf.length;
-      }
+      // Concatenate the remaining tail; remember its session-timeline origin
+      // so tail word timestamps re-base to absolute session time.
+      const tailStartSample = this.bufferStartSample;
+      const concatenated = this.concatenateRange(0, this.totalSamples);
       // Release buffers immediately after concatenation (frees memory)
       this.audioBuffers = [];
       this.totalSamples = 0;
@@ -457,8 +806,17 @@ export class WhisperRecognizer implements Recognizer {
 
       this.lastStage = 'stop-transcribed';
       this.releaseToInsertionMs = performance.now() - tStop;
-      const processingTime = this.releaseToInsertionMs;
-      this.lastInferenceMs = processingTime; // per-inference figure (never cumulative)
+      // Per-inference figure: prefer the sidecar's MEASURED inference time
+      // (result.inferenceMs) so recognizer and sidecar RTF agree by
+      // construction; the recognizer wall-clock (releaseToInsertionMs)
+      // additionally includes base64 transfer/round-trip and cold kernel
+      // warmup on the parent side. Older sidecars without inferenceMs fall
+      // back to the wall-clock (still strictly per-inference, never cumulative).
+      const measuredInferenceMs = Number.isFinite((result as any).inferenceMs) && (result as any).inferenceMs >= 0
+        ? (result as any).inferenceMs
+        : null;
+      const processingTime = measuredInferenceMs !== null ? measuredInferenceMs : this.releaseToInsertionMs;
+      this.lastInferenceMs = processingTime;
       this.totalProcessingTimeMs += processingTime;
       this.sessionProcessingTimeMs += processingTime;
 
@@ -469,8 +827,18 @@ export class WhisperRecognizer implements Recognizer {
         throw new Error('Stale Whisper finalization discarded (session superseded during inference)');
       }
 
-      // Build words from Whisper result
-      const words = buildWordsFromWhisper(result.words);
+      // Build tail words and re-base to absolute session time. The overlap
+      // carry may re-decode words already committed: drop anything ending
+      // at/before the committed end (duplicate guard), then append the rest
+      // after the committed timeline. The final is therefore exactly
+      // committed + tail, each word once.
+      const tailWords = buildWordsFromWhisper(result.words).map((w) => ({
+        ...w,
+        startMs: Math.round((tailStartSample / 16000) * 1000 + w.startMs),
+        endMs: Math.round((tailStartSample / 16000) * 1000 + w.endMs),
+      }));
+      const freshTail = tailWords.filter((w) => w.endMs > this.committedEndMs);
+      const words = [...this.committedWords.map((w) => ({ ...w })), ...freshTail];
 
       // If no words (silence), return empty hypothesis without emitting
       if (words.length === 0) {
@@ -548,8 +916,12 @@ export class WhisperRecognizer implements Recognizer {
         sessionFramesPushed: this.sessionFramesPushed,
         sessionRealTimeFactor: sessionRtf,
       },
-      // Batch mode: no first-partial (do not fabricate)
-      audioCaptureToFirstResultMs: null,
+      // Phase 3: first-partial latency is REAL (measured snapshot emission),
+      // or null when live streaming is off / no snapshot has emitted yet.
+      audioCaptureToFirstResultMs: this.firstPartialMs,
+      partialsEmitted: this.partialsEmitted,
+      snapshotFailures: this.snapshotFailures,
+      liveStreamingEnabled: this.liveStreamingEnabled,
       releaseToInsertionMs: this.releaseToInsertionMs,
       threads: this.threads,
       frameDiagnostics: {
@@ -578,6 +950,7 @@ export class WhisperRecognizer implements Recognizer {
         computeType: 'int8',
         device: 'cpu',
         threads: this.threads,
+        temperature: 0, // pinned in whisper-sidecar (spawn --temperature 0); disables the sampling fallback ladder
         modelDir: this.modelDir,
         pythonExecutable: this.pythonExecutable,
         isReady: this.isReadySync(),
@@ -585,9 +958,16 @@ export class WhisperRecognizer implements Recognizer {
         sidecar: sidecarDiag,
       },
       bufferBounds: {
-        maxUtteranceMs: this.MAX_UTTERANCE_MS,
+        maxUtteranceMs: this.MAX_UTTERANCE_MS, // per uncommitted segment backstop (continuous dictation)
         maxUtteranceSamples: this.MAX_UTTERANCE_SAMPLES,
-        currentSamples: this.totalSamples,
+        segmentTargetMs: this.SEGMENT_TARGET_MS,
+        segmentMaxMs: this.SEGMENT_MAX_MS,
+        segmentOverlapMs: this.SEGMENT_OVERLAP_MS,
+        segmentsCommitted: this.segmentsCommitted,
+        committedWords: this.committedWords.length,
+        committedEndMs: this.committedEndMs,
+        bufferStartSample: this.bufferStartSample,
+        currentSamples: this.totalSamples, // uncommitted tail only (bounded)
         currentBuffers: this.audioBuffers.length,
       },
     };

@@ -11,6 +11,7 @@
  *   { "id": number, "type": "push", "pcmBase64": string, "tMs": number, "seq": number }
  *   { "id": number, "type": "stop" }
  *   { "id": number, "type": "get-diagnostics", "correlationId": string }
+ *   { "id": number, "type": "transcribe", "pcmBase64": string, "mode": "partial" }
  *
  * Sidecar -> Parent (stdout):
  *   { "id": 0, "type": "ready", "model": string, "version": string, "threads": number }   (unsolicited, after model load)
@@ -19,9 +20,15 @@
  *   { "id": number, "type": "stop-complete", "success": boolean, "text": string, "words": Array<{text, startMs, endMs, conf?}> }
  *   { "id": number, "type": "error", "stage": string, "error": string }
  *   { "id": number, "type": "diagnostics-response", "correlationId": string, "diagnostics": object }
+ *   { "id": number, "type": "partial-complete", "success": boolean, "text": string, "words": [...] }
+ *     (response to a stateless 'transcribe' snapshot; Phase 3 live partials)
  *
- * There are NO partial/final streaming messages: Whisper is batch-mode
- * (Phase 2 final-on-release) and emits exactly one stop-complete per session.
+ * Whisper itself is batch-mode (no intrinsic streaming). Phase 2 emitted
+ * exactly one stop-complete per session. Phase 3 adds stateless snapshot
+ * transcriptions on the same child (see transcribeSnapshot): the parent
+ * sends the accumulated audio so far and receives a partial hypothesis.
+ * Snapshots never mutate the child's session buffer, so the final stop()
+ * transcript is unaffected.
  *
  * Design constraints:
  * - No audio persisted to disk; PCM transferred via base64 in bounded frames
@@ -57,6 +64,10 @@ export interface WhisperWord {
 export interface WhisperResult {
   text: string;
   words: WhisperWord[];
+  /** Measured inference time (ms) reported by the sidecar for this stop; absent from older sidecars. */
+  inferenceMs?: number;
+  /** Measured audio duration (ms) reported by the sidecar for this stop; absent from older sidecars. */
+  audioMs?: number;
 }
 
 export interface WhisperDiagnostics {
@@ -95,8 +106,13 @@ export class WhisperSidecar extends EventEmitter {
   // name is a duplicate-identifier build failure.
   private shutdownRequested = false;
   private stdoutBuffer = '';
-  private readonly MAX_UTTERANCE_MS = 60_000; // 60 seconds max
-  private readonly MAX_UTTERANCE_BYTES = 16000 * 2 * 60; // 16kHz * 2 bytes * 60s = ~1.9 MB
+  // Continuous dictation (2026-12-15): sessions are unbounded in DURATION
+  // but bounded in MEMORY by the recognizer's segment window. This guard
+  // covers one pushFrame session = one segment/tail decode (<=30 s segment
+  // max + overlap, decoded via start→push→stop); 120 s remains a hard
+  // backstop against accidental unbounded buffering, never a session cap.
+  private readonly MAX_UTTERANCE_MS = 120_000;
+  private readonly MAX_UTTERANCE_BYTES = 16000 * 2 * 120; // 16kHz * 2 bytes * 120s = ~3.8 MB
   private sessionAudioBytes = 0;
   private sessionStartTime = 0;
 
@@ -248,6 +264,7 @@ export class WhisperSidecar extends EventEmitter {
         '--compute-type', 'int8',
         '--language', 'en',
         '--beam-size', '5',
+        '--temperature', '0', // pinned: disables faster-whisper's 6-step sampling fallback ladder (measured 38-49s -> ~2.7s at RTF 0.27, transcripts unchanged)
         // vad_filter=false and condition_on_previous_text=false are the
         // production settings; argparse store_true flags are omitted when false.
       ], {
@@ -497,12 +514,24 @@ export class WhisperSidecar extends EventEmitter {
     }
     this.totalFramesProcessed++;
     const words = Array.isArray(response.words) ? response.words : [];
-    this.totalAudioDurationMs += words.length > 0
-      ? (words[words.length - 1]?.endMs ?? 0) - (words[0]?.startMs ?? 0)
-      : 0;
+    // Prefer the sidecar's MEASURED per-stop figures (inferenceMs/audioMs,
+    // reported since the temperature-pinning fix). Fallback for an older
+    // sidecar: word-span duration only, and NO processing time is invented
+    // (previously totals stayed 0 while the recognizer reported its own
+    // wall-clock, so the two diagnostics disagreed by construction).
+    const measuredInferenceMs = Number.isFinite(response.inferenceMs) && response.inferenceMs >= 0 ? response.inferenceMs : null;
+    const measuredAudioMs = Number.isFinite(response.audioMs) && response.audioMs >= 0 ? response.audioMs : null;
+    if (measuredInferenceMs !== null) this.totalProcessingTimeMs += measuredInferenceMs;
+    if (measuredAudioMs !== null) {
+      this.totalAudioDurationMs += measuredAudioMs;
+    } else if (words.length > 0) {
+      this.totalAudioDurationMs += (words[words.length - 1]?.endMs ?? 0) - (words[0]?.startMs ?? 0);
+    }
     return {
       text: typeof response.text === 'string' ? response.text : '',
       words,
+      ...(measuredInferenceMs !== null ? { inferenceMs: measuredInferenceMs } : {}),
+      ...(measuredAudioMs !== null ? { audioMs: measuredAudioMs } : {}),
     };
   }
 
@@ -546,6 +575,38 @@ export class WhisperSidecar extends EventEmitter {
     if (child.exitCode === null && child.signalCode === null) {
       try { child.kill('SIGKILL'); } catch {}
     }
+  }
+
+  /**
+   * Phase 3: stateless snapshot transcription for live partials.
+   *
+   * Sends the accumulated audio so far as a standalone 'transcribe' request.
+   * The Python side decodes it WITHOUT touching its session buffer, so the
+   * buffered audio for the final stop() transcript is preserved. Returns the
+   * same {text, words} shape as stopSession(). Bounded by the caller's
+   * timeout; a timeout here does NOT poison the session (the child may still
+   * be busy with this snapshot — the caller must serialize snapshots, see
+   * WhisperRecognizer, so at most one is ever in flight and the queued stop
+   * simply waits for it via the normal JSONL ordering).
+   */
+  async transcribeSnapshot(samples: Float32Array, timeoutMs = 30000): Promise<WhisperResult> {
+    const int16 = new Int16Array(samples.length);
+    for (let i = 0; i < samples.length; i++) {
+      const v = samples[i];
+      int16[i] = Math.max(-32768, Math.min(32767, Math.round(v * 32768)));
+    }
+    const pcmBase64 = Buffer.from(int16.buffer).toString('base64');
+    const response: any = await this.sendRequest('transcribe', { pcmBase64, mode: 'partial' }, timeoutMs);
+    if (response && response.success === false) {
+      const detail = typeof response.error === 'string' && response.error ? response.error : 'sidecar snapshot failed';
+      this.errors++;
+      this.lastError = detail;
+      throw new Error(`Whisper snapshot failed: ${detail}`);
+    }
+    return {
+      text: typeof response.text === 'string' ? response.text : '',
+      words: Array.isArray(response.words) ? response.words : [],
+    };
   }
 
   /**

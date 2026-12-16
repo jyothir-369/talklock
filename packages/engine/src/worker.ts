@@ -20,6 +20,18 @@ let currentWorkerSessionId: number | null = null;
 let stopPromise: Promise<void> = Promise.resolve(); // guards async stop ordering
 let startPromise: Promise<void> = Promise.resolve(); // serializes start vs stop
 let stoppingSessionId: number | null = null; // session whose stop is in flight (idempotent re-stop)
+// Outcome of the most recently FINALIZED session. Stop is idempotent per
+// session id (protocol-level, not error suppression): a duplicate stop for
+// an already-finalized session replays the recorded outcome instead of
+// re-finalizing or erroring. Session ids are monotonic from main, so:
+//   target === lastFinalized.sid  -> replay outcome (ok: stop-complete, error: error)
+//   target >  lastFinalized.sid (or none) with no active session -> session
+//     never started here (stop raced ahead of start / start failed): there
+//     is nothing to finalize, ack stop-complete with 0 words.
+//   target <  lastFinalized.sid, or target !== current while active ->
+//     genuinely stale/superseded: error (unchanged strict behavior).
+let lastFinalizedSessionId: number | null = null;
+let lastFinalizedOutcome: 'ok' | 'error' = 'ok';
 
 try {
   if (USE_SHERPA_ROLLBACK) {
@@ -43,9 +55,19 @@ try {
     recognizer = whisper;
     console.log('[Worker] Using Whisper Small INT8 recognizer (default)');
 
-    // Whisper is batch-mode: no partials are ever emitted.
-    // Its exactly-once final hypothesis is emitted through stopAsync(),
-    // which must complete before stop-complete is sent.
+    // Phase 3: Whisper snapshot partials (stateless re-decodes, single-flight,
+    // trailing-word holdback) are forwarded like Sherpa partials. The
+    // exactly-once final hypothesis is emitted through stopAsync(), which
+    // must complete before stop-complete is sent. Partials carry the CURRENT
+    // worker session id at emission time; main re-validates session
+    // correlation before consuming them, so a superseded session's partial
+    // is dropped there.
+    recognizer.on('partial', (h: Hypothesis) => {
+      if (process.send) {
+        process.send({ event: 'partial', sessionId: currentWorkerSessionId, hypothesis: h });
+      }
+    });
+
     recognizer.on('final', (h: Hypothesis) => {
       if (process.send) {
         process.send({ event: 'final', sessionId: currentWorkerSessionId, hypothesis: h });
@@ -103,17 +125,69 @@ try {
         await startPromise;
       } else if (msg.action === 'stop') {
         const targetSid = msg.sessionId;
+        const sendStopError = (error: string, stage = 'stop') => {
+          if (process.send) process.send({ event: 'error', stage, sessionId: targetSid, error });
+        };
+        const sendStopComplete = (words = 0) => {
+          if (process.send) process.send({ event: 'stop-complete', sessionId: targetSid, success: true, words });
+        };
+        // Idempotent-terminal resolution when there is NO active session to
+        // finalize for targetSid. Returns true when the stop was fully
+        // answered here (duplicate replay or never-started no-op). This is
+        // NOT blanket stale suppression: a superseded sid (older than the
+        // last finalized session, and not that session itself) still errors.
+        const resolveWithoutActiveSession = (): boolean => {
+          if (targetSid === undefined || targetSid === null) {
+            console.warn('[Worker] Rejecting stop action with missing sessionId');
+            sendStopError('Stale or missing sessionId for stop');
+            return true;
+          }
+          if (lastFinalizedSessionId !== null && targetSid === lastFinalizedSessionId) {
+            // Duplicate stop for the session that JUST finalized: replay its
+            // recorded outcome. No second finalization, no second 'final'.
+            if (lastFinalizedOutcome === 'ok') {
+              console.log('[Worker] Duplicate stop for already-finalized session', targetSid, ': replaying stop-complete (idempotent)');
+              sendStopComplete(0);
+            } else {
+              console.warn('[Worker] Duplicate stop for already-finalized session', targetSid, ': replaying finalize error (idempotent)');
+              sendStopError('Finalize failed for session (duplicate stop replay)', 'finalize');
+            }
+            return true;
+          }
+          if (lastFinalizedSessionId === null || targetSid > lastFinalizedSessionId) {
+            // Never started in this worker (stop raced ahead of start, or the
+            // start failed and cleared state): nothing buffered, nothing to
+            // finalize. Truthful no-op ack so main's cleanup can release
+            // locks without inserting anything (no final was emitted).
+            console.warn('[Worker] Stop for never-started session', targetSid, '(current:', currentWorkerSessionId, '): acking no-op stop-complete');
+            sendStopComplete(0);
+            return true;
+          }
+          console.warn('[Worker] Rejecting stale stop action sessionId:', targetSid, 'lastFinalized:', lastFinalizedSessionId, 'current:', currentWorkerSessionId);
+          sendStopError('Stale or missing sessionId for stop');
+          return true;
+        };
         // Idempotent stop: a duplicate stop for the session already being
         // finalized joins the in-flight stop instead of erroring or racing
         // a second finalization (currentWorkerSessionId is cleared only in
-        // the stop's finally, so the duplicate still matches here).
+        // the stop's finally, so the duplicate still matches here). After
+        // the join, answer deterministically from the recorded outcome so
+        // every stop request gets exactly one terminal response.
         if (targetSid !== undefined && targetSid !== null && targetSid === stoppingSessionId) {
           await stopPromise;
+          if (currentWorkerSessionId === null && lastFinalizedSessionId === targetSid) {
+            if (lastFinalizedOutcome === 'ok') sendStopComplete(0);
+            else sendStopError('Finalize failed for session (duplicate stop replay)', 'finalize');
+          }
           return;
         }
-        if (targetSid === undefined || targetSid === null || currentWorkerSessionId === null || targetSid !== currentWorkerSessionId) {
-          console.warn('[Worker] Rejecting stale or missing stop action sessionId:', targetSid, 'current:', currentWorkerSessionId);
-          if (process.send) process.send({ event: 'error', stage: 'stop', sessionId: targetSid, error: 'Stale or missing sessionId for stop' });
+        if (targetSid === undefined || targetSid === null || targetSid !== currentWorkerSessionId) {
+          if (currentWorkerSessionId === null) {
+            resolveWithoutActiveSession();
+          } else {
+            console.warn('[Worker] Rejecting stale or missing stop action sessionId:', targetSid, 'current:', currentWorkerSessionId);
+            sendStopError('Stale or missing sessionId for stop');
+          }
           return;
         }
         // Serialize stop calls: only one stop in flight at a time.
@@ -122,7 +196,10 @@ try {
         await startPromise;
         await stopPromise;
         // Re-validate after awaits: a concurrent stop may have completed.
+        // Never return silently (main would hang to its timeout): answer
+        // from the recorded outcome, ack a never-started no-op, or error.
         if (currentWorkerSessionId !== targetSid) {
+          resolveWithoutActiveSession();
           return;
         }
         stoppingSessionId = targetSid;
@@ -131,6 +208,8 @@ try {
             if (USE_SHERPA_ROLLBACK) {
               // Sherpa: synchronous stop flush
               recognizer.stop();
+              lastFinalizedSessionId = targetSid;
+              lastFinalizedOutcome = 'ok';
               if (process.send) {
                 process.send({ event: 'stop-complete', sessionId: targetSid, success: true });
               }
@@ -139,6 +218,8 @@ try {
               // (inference + final hypothesis delivery) BEFORE we send
               // stop-complete. Never ack before finalization.
               const hypothesis: Hypothesis = await (recognizer as any).stopAsync();
+              lastFinalizedSessionId = targetSid;
+              lastFinalizedOutcome = 'ok';
               if (process.send) {
                 process.send({ event: 'stop-complete', sessionId: targetSid, success: true, words: hypothesis?.words?.length ?? 0 });
               }
@@ -147,6 +228,8 @@ try {
             }
           } catch (err) {
             console.error('[Worker] Finalize/stop stage error:', err);
+            lastFinalizedSessionId = targetSid;
+            lastFinalizedOutcome = 'error';
             if (process.send) {
               process.send({ event: 'error', stage: 'finalize', sessionId: targetSid, error: String(err) });
             }

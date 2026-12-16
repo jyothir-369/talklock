@@ -141,7 +141,7 @@ describe('EngineSupervisor & ReplayRecognizer', () => {
       const sentPush = supervisor.send({
         action: 'push',
         sessionId: 1,
-        frame: { samples: Array.from(new Float32Array(160).fill(0.1)), sampleRate: 16000, tMs: 0 }
+        frame: { samples: Array.from(new Float32Array(160).fill(0.1)), sampleRate: 16000, tMs: 0, seq: 1 }
       });
       expect(sentPush).toBe(true);
 
